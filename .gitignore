@@ -1,0 +1,19 @@
+# macOS & Xcode
+.DS_Store
+*.xcuserstate
+*.xcuserdata/
+DerivedData/
+build/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Generated Xcode project (regenerated from project.yml via xcodegen)
+LYChineseChess.xcodeproj/
+
+# Secrets & keys
+*.p8
+*.p12
+*.mobileprovision
+ExportOptions.plist

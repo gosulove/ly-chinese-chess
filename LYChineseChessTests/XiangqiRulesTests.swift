@@ -35,8 +35,8 @@ final class XiangqiRulesTests: XCTestCase {
     }
 
     func testElephantEyeBlockingAndNoRiverCross() {
-        // 红相在 (4, 5) 河口，不能过河到 rank 3；右下方象眼 (5, 6) 被红兵堵住，左下方 (3, 6) 空
-        let fen = "4k4/9/9/9/9/4B4/5P3/9/9/4K4 w - - 0 1"
+        // 红相在 (4, 5) 河口，不能过河到 rank 3；右下方象眼 (5, 6) 被红兵堵住，左下方 (3, 6) 空；红帅错开到 5 列避免飞将
+        let fen = "4k4/9/9/9/9/4B4/5P3/9/9/5K3 w - - 0 1"
         guard let board = XiangqiBoard(fen: fen) else {
             return XCTFail("Invalid FEN")
         }
@@ -70,8 +70,8 @@ final class XiangqiRulesTests: XCTestCase {
     }
 
     func testCannonRequiresScreenToCapture() {
-        // 红炮在 (1,7)，前方 (1,4) 有一枚黑卒，(1,2) 有一枚黑马，(1,0) 有一枚黑车
-        let fen = "1r2k4/9/1n7/9/1p7/9/9/1C7/9/4K4 w - - 0 1"
+        // 红炮在 (1,7)，前方 (1,4) 有一枚黑卒，(1,2) 有一枚黑马，(1,0) 有一枚黑车；红帅在 5 列避免飞将
+        let fen = "1r2k4/9/1n7/9/1p7/9/9/1C7/9/5K3 w - - 0 1"
         guard let board = XiangqiBoard(fen: fen) else {
             return XCTFail("Invalid FEN")
         }
@@ -89,8 +89,8 @@ final class XiangqiRulesTests: XCTestCase {
     }
 
     func testPawnRiverCrossingAndNoBackward() {
-        // 红兵 A 在 (2,6) 未过河，红兵 B 在 (6,4) 已过河
-        let fen = "4k4/9/9/9/6P2/9/2P6/9/9/4K4 w - - 0 1"
+        // 红兵 A 在 (2,6) 未过河，红兵 B 在 (6,4) 已过河；红帅在 5 列避免飞将
+        let fen = "4k4/9/9/9/6P2/9/2P6/9/9/5K3 w - - 0 1"
         guard let board = XiangqiBoard(fen: fen) else {
             return XCTFail("Invalid FEN")
         }

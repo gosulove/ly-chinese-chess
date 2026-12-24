@@ -63,6 +63,7 @@ public final class OnlineGameViewModel: ObservableObject {
     @Published public var showCheckBanner: Bool = false
     @Published public var showCheckmateBanner: Bool = false
     @Published public private(set) var checkmateSubtitle: String = ""
+    @Published public private(set) var activeCaptureEffect: CaptureEffectEvent?
     @Published public var toastMessage: String?
     @Published public var lobbyErrorMessage: String?
     @Published public private(set) var waitingForUndoReply: Bool = false
@@ -81,6 +82,7 @@ public final class OnlineGameViewModel: ObservableObject {
     private var timerTask: Task<Void, Never>?
     private var checkBannerTask: Task<Void, Never>?
     private var checkmateRevealTask: Task<Void, Never>?
+    private var captureEffectTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
 
     public init(ratingStore: RatingStore) {
@@ -94,6 +96,7 @@ public final class OnlineGameViewModel: ObservableObject {
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
+        captureEffectTask?.cancel()
         toastTask?.cancel()
     }
 
@@ -211,6 +214,7 @@ public final class OnlineGameViewModel: ObservableObject {
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
+        captureEffectTask?.cancel()
         isWaitingForOpponent = false
         isInActiveMatch = false
         opponentOnline = false
@@ -220,6 +224,7 @@ public final class OnlineGameViewModel: ObservableObject {
         showCheckBanner = false
         showCheckmateBanner = false
         checkmateSubtitle = ""
+        activeCaptureEffect = nil
         waitingForUndoReply = false
         waitingForDrawReply = false
         waitingForRematchReply = false
@@ -233,6 +238,7 @@ public final class OnlineGameViewModel: ObservableObject {
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
+        captureEffectTask?.cancel()
         isWaitingForOpponent = false
         isInActiveMatch = false
         opponentOnline = false
@@ -242,6 +248,7 @@ public final class OnlineGameViewModel: ObservableObject {
         showCheckBanner = false
         showCheckmateBanner = false
         checkmateSubtitle = ""
+        activeCaptureEffect = nil
         roomCode = ""
         client.disconnect()
         connectionState = .disconnected
@@ -502,9 +509,13 @@ public final class OnlineGameViewModel: ObservableObject {
     }
 
     private func applyMoveToBoard(_ move: ChessMove) {
+        let captured = move.capturedPiece ?? board.piece(at: move.to)
         board.makeMove(move)
         lastMove = move
         clearSelection()
+        if let captured {
+            triggerCaptureEffect(at: move.to, capturedPiece: captured)
+        }
         status = XiangqiRules.evaluateStatus(for: board)
 
         switch status {
@@ -520,12 +531,25 @@ public final class OnlineGameViewModel: ObservableObject {
             triggerCheckBanner()
 
         case .playing:
-            let effect: SoundHapticManager.Effect = (move.capturedPiece != nil) ? .capture : .move
+            let effect: SoundHapticManager.Effect = (captured != nil) ? .capture : .move
             SoundHapticManager.shared.play(
                 effect,
                 soundEnabled: ratingStore.soundEnabled,
                 hapticsEnabled: ratingStore.hapticsEnabled
             )
+        }
+    }
+
+    private func triggerCaptureEffect(at position: BoardPosition, capturedPiece: Piece) {
+        captureEffectTask?.cancel()
+        let event = CaptureEffectEvent(position: position, capturedPiece: capturedPiece)
+        activeCaptureEffect = event
+        captureEffectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            guard let self, !Task.isCancelled else { return }
+            if self.activeCaptureEffect?.id == event.id {
+                self.activeCaptureEffect = nil
+            }
         }
     }
 
@@ -547,6 +571,7 @@ public final class OnlineGameViewModel: ObservableObject {
     private func resetBoardForNewOnlineRound() {
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
+        captureEffectTask?.cancel()
         board = XiangqiBoard()
         status = .playing
         selectedPosition = nil
@@ -561,6 +586,7 @@ public final class OnlineGameViewModel: ObservableObject {
         showCheckBanner = false
         showCheckmateBanner = false
         checkmateSubtitle = ""
+        activeCaptureEffect = nil
         waitingForUndoReply = false
         waitingForDrawReply = false
         waitingForRematchReply = false

@@ -62,8 +62,6 @@ public enum XiangqiTheme {
     public static func displayTitleFont(size: CGFloat) -> Font {
         .system(size: size, weight: .bold, design: .serif)
     }
-
-    public static let footerSignature = "Thanks for playing · By 冬天梁"
 }
 
 /// 暖宣纸背景视图（含轻量水墨竹影点缀，严格浅色）
@@ -234,18 +232,6 @@ public struct MiniPieceToken: View {
         .frame(width: size, height: size)
         .opacity(dimmed ? 0.38 : 1.0)
         .shadow(color: Color.black.opacity(0.08), radius: 1.5, x: 0, y: 1)
-    }
-}
-
-/// 所有主页面底部的极简署名
-public struct SignatureFooterView: View {
-    public var body: some View {
-        Text(XiangqiTheme.footerSignature)
-            .font(.system(size: 12, weight: .regular))
-            .foregroundStyle(XiangqiTheme.inkTertiary)
-            .tracking(0.3)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
     }
 }
 

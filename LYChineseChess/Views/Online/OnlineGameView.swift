@@ -31,7 +31,7 @@ public struct OnlineGameView: View {
                 )
                 .padding(.horizontal, 14)
 
-                // 居中 9×10 标准竹木棋盘
+                // 居中 9×10 标准竹木棋盘（最小边距以最大化横向占比）
                 ZStack {
                     XiangqiInteractiveBoard(
                         board: onlineVM.board,
@@ -40,12 +40,13 @@ public struct OnlineGameView: View {
                         legalTargets: onlineVM.legalTargets,
                         lastMove: onlineVM.lastMove,
                         hintMove: nil,
+                        captureEffect: onlineVM.activeCaptureEffect,
                         isInteractive: onlineVM.isMyTurn,
                         onTap: { onlineVM.handleTap(at: $0) },
                         onSelect: { onlineVM.selectPiece(at: $0) },
                         onDragMove: { from, to in _ = onlineVM.attemptDragMove(from: from, to: to) }
                     )
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 3)
 
                     if onlineVM.showCheckBanner {
                         Text("将军！")
@@ -85,8 +86,7 @@ public struct OnlineGameView: View {
                     bottomThreeButtonBar
                 }
                 .padding(.horizontal, 14)
-
-                SignatureFooterView()
+                .padding(.bottom, 8)
             }
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

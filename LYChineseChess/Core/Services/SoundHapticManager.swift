@@ -94,8 +94,8 @@ public final class SoundHapticManager {
 
     private func prebuildSounds() {
         soundBuffers[.select] = synthesizeWoodTap(duration: 0.045, baseFreq: 680, gain: 0.35, doubleKnock: false)
-        soundBuffers[.move] = synthesizeWoodTap(duration: 0.095, baseFreq: 420, gain: 0.82, doubleKnock: false)
-        soundBuffers[.capture] = synthesizeWoodTap(duration: 0.135, baseFreq: 330, gain: 0.95, doubleKnock: true)
+        soundBuffers[.move] = synthesizeWoodTap(duration: 0.095, baseFreq: 420, gain: 0.84, doubleKnock: false)
+        soundBuffers[.capture] = synthesizeWoodTap(duration: 0.165, baseFreq: 295, gain: 1.0, doubleKnock: true)
         soundBuffers[.check] = synthesizeCheckChime()
         soundBuffers[.victory] = synthesizePentatonicArpeggio(frequencies: [523.25, 659.25, 783.99, 1046.50], step: 0.085)
         soundBuffers[.defeat] = synthesizePentatonicArpeggio(frequencies: [440.0, 392.0, 329.63], step: 0.12)

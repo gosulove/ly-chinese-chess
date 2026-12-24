@@ -138,6 +138,13 @@ data class ChessMove(
     }
 }
 
+/** 吃子瞬间动效事件（用于在目标格渲染金色冲击波、被吃子退场与「吃」字浮现） */
+data class CaptureEffectEvent(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val position: BoardPos,
+    val capturedPiece: Piece
+)
+
 enum class AIDifficulty(
     val title: String,
     val subtitle: String,

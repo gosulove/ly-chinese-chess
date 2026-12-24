@@ -53,7 +53,6 @@ import androidx.compose.ui.unit.sp
 import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
 import com.leongyutrading.lychinesechess.ui.theme.MiniPieceToken
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiRedSeal
 
@@ -256,8 +255,6 @@ fun NicknameSetupScreen(
                     }
                 }
             }
-
-            SignatureFooter()
         }
     }
 }

@@ -60,7 +60,6 @@ import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.ConnectionStatusBadge
 import com.leongyutrading.lychinesechess.ui.theme.MiniPieceToken
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import com.leongyutrading.lychinesechess.viewmodel.OnlineGameController
 import com.leongyutrading.lychinesechess.viewmodel.OnlineGameUiState
@@ -321,8 +320,6 @@ fun OnlineLobbyScreen(
                     Text("支持 iOS 与 Android 跨平台实时对战", fontSize = 12.5.sp, color = XiangqiColors.InkSecondary)
                 }
             }
-
-            SignatureFooter()
         }
     }
 }

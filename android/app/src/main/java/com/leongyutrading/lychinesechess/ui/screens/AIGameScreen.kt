@@ -68,7 +68,6 @@ import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
 import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.ModalCloseButton
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import com.leongyutrading.lychinesechess.viewmodel.AIGameController
 import com.leongyutrading.lychinesechess.viewmodel.AIGameUiState
@@ -98,7 +97,7 @@ fun AIGameScreen(
                     .weight(1f)
                     .widthIn(max = 620.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 顶部栏：返回 + 人机对战·难度 + 局面评估胶囊 + 音效开关
@@ -106,6 +105,7 @@ fun AIGameScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
                         .padding(top = 4.dp)
                 ) {
                     CircleBackButton(onClick = {
@@ -150,23 +150,26 @@ fun AIGameScreen(
 
                 // 上方：AI 对手信息卡
                 val isAITurn = !uiState.status.isFinished && uiState.sideToMove == uiState.aiSide
-                PlayerStatusCard(
-                    titlePrefix = "AI · ",
-                    side = uiState.aiSide,
-                    subtitle = "${uiState.difficulty.title} AI · ${uiState.aiStatusLine}",
-                    subtitleHighlight = uiState.isAIThinking,
-                    timerText = formatClock(uiState.aiElapsedSeconds),
-                    isActive = isAITurn,
-                    isLoading = uiState.isAIThinking,
-                    isBot = true
-                )
+                Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                    PlayerStatusCard(
+                        titlePrefix = "AI · ",
+                        side = uiState.aiSide,
+                        subtitle = "${uiState.difficulty.title} AI · ${uiState.aiStatusLine}",
+                        subtitleHighlight = uiState.isAIThinking,
+                        timerText = formatClock(uiState.aiElapsedSeconds),
+                        isActive = isAITurn,
+                        isLoading = uiState.isAIThinking,
+                        isBot = true
+                    )
+                }
 
-                // 居中 9×10 竹木棋盘
+                // 居中 9×10 放大版竹木棋盘（左右仅留 3dp，最大化横向占比）
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(horizontal = 3.dp)
                 ) {
                     XiangqiBoardCanvas(
                         squares = uiState.squares,
@@ -175,11 +178,11 @@ fun AIGameScreen(
                         legalTargets = uiState.legalTargets,
                         lastMove = uiState.lastMove,
                         hintMove = uiState.hintMove,
+                        captureEffect = uiState.activeCaptureEffect,
                         isInteractive = uiState.isPlayersTurn,
                         onTap = controller::handleTap,
                         onSelect = controller::selectPiece,
-                        onDragMove = { f, t -> controller.attemptDragMove(f, t) },
-                        modifier = Modifier.fillMaxHeight()
+                        onDragMove = { f, t -> controller.attemptDragMove(f, t) }
                     )
 
                     if (uiState.showCheckBanner) {
@@ -205,104 +208,109 @@ fun AIGameScreen(
                     }
                 }
 
-                // 下方：玩家信息卡
-                val isPlayerTurn = !uiState.status.isFinished && uiState.sideToMove == uiState.playerSide
-                PlayerStatusCard(
-                    titlePrefix = "${profile.displayNickname} · ",
-                    side = uiState.playerSide,
-                    subtitle = "我方执${uiState.playerSide.shortName} · Elo ${profile.currentElo}",
-                    subtitleHighlight = false,
-                    timerText = formatClock(uiState.playerElapsedSeconds),
-                    isActive = isPlayerTurn,
-                    isLoading = false,
-                    isBot = false
-                )
-
-                // 轮次提示与轻量评估条
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
                 ) {
+                    // 下方：玩家信息卡
+                    val isPlayerTurn = !uiState.status.isFinished && uiState.sideToMove == uiState.playerSide
+                    PlayerStatusCard(
+                        titlePrefix = "${profile.displayNickname} · ",
+                        side = uiState.playerSide,
+                        subtitle = "我方执${uiState.playerSide.shortName} · Elo ${profile.currentElo}",
+                        subtitleHighlight = false,
+                        timerText = formatClock(uiState.playerElapsedSeconds),
+                        isActive = isPlayerTurn,
+                        isLoading = false,
+                        isBot = false
+                    )
+
+                    // 轮次提示与轻量评估条
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(XiangqiColors.ParchmentTint)
-                            .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.ParchmentTint)
+                                .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
+                                .padding(horizontal = 14.dp, vertical = 5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (uiState.sideToMove == PieceColor.RED) XiangqiColors.Vermilion else XiangqiColors.BlackPieceText)
+                            )
+                            Text(
+                                text = uiState.turnStatusText,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.status is GameStatus.Check) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
+                            )
+                        }
+                    }
+
+                    // 轻量局面评估条
+                    val fraction = (0.5f + (uiState.evaluationScore.toFloat().coerceIn(-10f, 10f) / 20f)).coerceIn(0.05f, 0.95f)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (uiState.sideToMove == PieceColor.RED) XiangqiColors.Vermilion else XiangqiColors.BlackPieceText)
-                        )
+                                .weight(1f)
+                                .height(9.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.ParchmentTint)
+                                .border(0.8.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(50))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(XiangqiColors.GoldAccent.copy(alpha = 0.65f), XiangqiColors.Vermilion.copy(alpha = 0.72f))
+                                        )
+                                    )
+                            )
+                        }
                         Text(
-                            text = uiState.turnStatusText,
+                            text = uiState.formattedEvalText,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (uiState.status is GameStatus.Check) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
+                            fontFamily = FontFamily.Monospace,
+                            color = if (uiState.evaluationScore >= 0) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
                         )
                     }
-                }
 
-                // 轻量局面评估条
-                val fraction = (0.5f + (uiState.evaluationScore.toFloat().coerceIn(-10f, 10f) / 20f)).coerceIn(0.05f, 0.95f)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(9.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(XiangqiColors.ParchmentTint)
-                            .border(0.8.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
+                    // 底部四键工具栏：悔棋 / 提示 / 新局 / 认输
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(fraction)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(XiangqiColors.GoldAccent.copy(alpha = 0.65f), XiangqiColors.Vermilion.copy(alpha = 0.72f))
-                                    )
-                                )
-                        )
+                        GameToolButton("悔棋", Icons.AutoMirrored.Filled.Undo, uiState.canUndo, { controller.undoMove() }, Modifier.weight(1f))
+                        GameToolButton(if (uiState.isHintComputing) "计算中" else "提示", Icons.Filled.Lightbulb, uiState.canRequestHint, { controller.requestHint() }, Modifier.weight(1f))
+                        GameToolButton("新局", Icons.Filled.Refresh, true, {
+                            if (uiState.hasPlayerMadeMove && !uiState.status.isFinished) {
+                                showNewGameConfirm = true
+                            } else {
+                                controller.startNewGame(uiState.difficulty, uiState.playerSide)
+                            }
+                        }, Modifier.weight(1f))
+                        GameToolButton("认输", Icons.Filled.Flag, !uiState.status.isFinished, { showResignConfirm = true }, Modifier.weight(1f))
                     }
-                    Text(
-                        text = uiState.formattedEvalText,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (uiState.evaluationScore >= 0) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
-                    )
-                }
-
-                // 底部四键工具栏：悔棋 / 提示 / 新局 / 认输
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    GameToolButton("悔棋", Icons.AutoMirrored.Filled.Undo, uiState.canUndo, { controller.undoMove() }, Modifier.weight(1f))
-                    GameToolButton(if (uiState.isHintComputing) "计算中" else "提示", Icons.Filled.Lightbulb, uiState.canRequestHint, { controller.requestHint() }, Modifier.weight(1f))
-                    GameToolButton("新局", Icons.Filled.Refresh, true, {
-                        if (uiState.hasPlayerMadeMove && !uiState.status.isFinished) {
-                            showNewGameConfirm = true
-                        } else {
-                            controller.startNewGame(uiState.difficulty, uiState.playerSide)
-                        }
-                    }, Modifier.weight(1f))
-                    GameToolButton("认输", Icons.Filled.Flag, !uiState.status.isFinished, { showResignConfirm = true }, Modifier.weight(1f))
                 }
             }
-
-            SignatureFooter()
         }
 
         // 屏幕正中央醒目「绝杀」印章动效（停留 3 秒后自动弹出结算浮层）

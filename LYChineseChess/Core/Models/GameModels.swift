@@ -104,6 +104,19 @@ public enum GameEndReason: String, Codable, Sendable {
     }
 }
 
+/// 吃子瞬时动效事件（供人机与好友切磋棋盘触发 0.32s 冲击波 + 退场 + 「吃」字浮现）
+public struct CaptureEffectEvent: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    public let position: BoardPosition
+    public let capturedPiece: Piece
+
+    public init(id: UUID = UUID(), position: BoardPosition, capturedPiece: Piece) {
+        self.id = id
+        self.position = position
+        self.capturedPiece = capturedPiece
+    }
+}
+
 /// 对局状态
 public enum GameStatus: Equatable, Sendable {
     case playing

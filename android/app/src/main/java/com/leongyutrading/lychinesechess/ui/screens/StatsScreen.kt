@@ -54,7 +54,6 @@ import com.leongyutrading.lychinesechess.core.service.PlayerProfileState
 import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
 import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -305,8 +304,6 @@ fun StatsScreen(
                     }
                 }
             }
-
-            SignatureFooter()
         }
     }
 }

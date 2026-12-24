@@ -3,6 +3,7 @@ package com.leongyutrading.lychinesechess.viewmodel
 import com.leongyutrading.lychinesechess.core.engine.XiangqiBoard
 import com.leongyutrading.lychinesechess.core.engine.XiangqiRules
 import com.leongyutrading.lychinesechess.core.model.BoardPos
+import com.leongyutrading.lychinesechess.core.model.CaptureEffectEvent
 import com.leongyutrading.lychinesechess.core.model.ChessMove
 import com.leongyutrading.lychinesechess.core.model.GameEndReason
 import com.leongyutrading.lychinesechess.core.model.GameStatus
@@ -73,6 +74,7 @@ data class OnlineGameUiState(
     val showCheckBanner: Boolean = false,
     val showCheckmateBanner: Boolean = false,
     val checkmateSubtitle: String = "",
+    val activeCaptureEffect: CaptureEffectEvent? = null,
     val toastMessage: String? = null,
     val lobbyErrorMessage: String? = null,
     val waitingForUndoReply: Boolean = false,
@@ -111,6 +113,7 @@ class OnlineGameController(
     private var timerJob: Job? = null
     private var checkBannerJob: Job? = null
     private var checkmateRevealJob: Job? = null
+    private var captureEffectJob: Job? = null
     private var toastJob: Job? = null
 
     var onNavigateToWaitingRoom: (() -> Unit)? = null
@@ -184,6 +187,7 @@ class OnlineGameController(
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
+        captureEffectJob?.cancel()
         client.disconnect()
         _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
         ensureConnected()
@@ -193,6 +197,7 @@ class OnlineGameController(
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
+        captureEffectJob?.cancel()
         client.disconnect()
         _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
         ensureConnected()
@@ -202,6 +207,7 @@ class OnlineGameController(
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
+        captureEffectJob?.cancel()
         client.disconnect()
         _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
     }
@@ -465,6 +471,7 @@ class OnlineGameController(
     }
 
     private fun applyMoveToBoard(move: ChessMove) {
+        val captured = move.capturedPiece ?: board.pieceAt(move.to)
         board.makeMove(move)
         val nextStatus = XiangqiRules.evaluateStatus(board)
         _uiState.value = _uiState.value.copy(
@@ -476,6 +483,9 @@ class OnlineGameController(
             lastMove = move,
             plyCount = board.plyCount
         )
+        if (captured != null) {
+            triggerCaptureEffect(move.to, captured)
+        }
         when (nextStatus) {
             is GameStatus.Finished -> finishMatch(nextStatus.winner, nextStatus.reason)
             is GameStatus.Check -> {
@@ -483,13 +493,27 @@ class OnlineGameController(
                 triggerCheckBanner()
             }
             GameStatus.Playing -> {
-                val eff = if (move.capturedPiece != null) SoundHapticManager.Effect.CAPTURE else SoundHapticManager.Effect.MOVE
+                val eff = if (captured != null) SoundHapticManager.Effect.CAPTURE else SoundHapticManager.Effect.MOVE
                 playEffect(eff)
             }
         }
     }
 
+    private fun triggerCaptureEffect(position: BoardPos, capturedPiece: Piece) {
+        captureEffectJob?.cancel()
+        val event = CaptureEffectEvent(position = position, capturedPiece = capturedPiece)
+        _uiState.value = _uiState.value.copy(activeCaptureEffect = event)
+        captureEffectJob = scope.launch {
+            delay(380L)
+            if (!isActive) return@launch
+            if (_uiState.value.activeCaptureEffect?.id == event.id) {
+                _uiState.value = _uiState.value.copy(activeCaptureEffect = null)
+            }
+        }
+    }
+
     private fun applyAgreedUndo(requesterSide: PieceColor) {
+        captureEffectJob?.cancel()
         val plies = if (board.sideToMove == requesterSide) minOf(2, board.plyCount) else minOf(1, board.plyCount)
         repeat(plies) { board.unmakeLastMove() }
         val st = XiangqiRules.evaluateStatus(board)
@@ -500,6 +524,7 @@ class OnlineGameController(
             selectedPos = null,
             legalTargets = emptySet(),
             lastMove = board.lastMove,
+            activeCaptureEffect = null,
             plyCount = board.plyCount
         )
         playEffect(SoundHapticManager.Effect.SELECT)
@@ -508,6 +533,7 @@ class OnlineGameController(
     private fun resetBoardForNewRound() {
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
+        captureEffectJob?.cancel()
         board = XiangqiBoard()
         pendingUndoRequesterSide = null
         _uiState.value = _uiState.value.copy(
@@ -527,6 +553,7 @@ class OnlineGameController(
             showCheckBanner = false,
             showCheckmateBanner = false,
             checkmateSubtitle = "",
+            activeCaptureEffect = null,
             waitingForUndoReply = false,
             waitingForDrawReply = false,
             waitingForRematchReply = false

@@ -93,8 +93,6 @@ object XiangqiColors {
     val JadeBadgeFill = Color(0xFFDFF2E6)
     val LossBadgeFill = Color(0xFFF7E3E0)
     val DrawBadgeFill = Color(0xFFEEE8DD)
-
-    const val FOOTER_SIGNATURE = "Thanks for playing · By 冬天梁"
 }
 
 private val LightXiangqiScheme = lightColorScheme(
@@ -348,19 +346,6 @@ fun ChineseFramedCard(
         )
         content()
     }
-}
-
-@Composable
-fun SignatureFooter(modifier: Modifier = Modifier) {
-    Text(
-        text = XiangqiColors.FOOTER_SIGNATURE,
-        fontSize = 12.sp,
-        color = XiangqiColors.InkTertiary,
-        textAlign = TextAlign.Center,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 7.dp)
-    )
 }
 
 @Composable

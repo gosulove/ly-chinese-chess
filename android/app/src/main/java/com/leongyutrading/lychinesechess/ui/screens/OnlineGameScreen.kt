@@ -65,7 +65,6 @@ import com.leongyutrading.lychinesechess.ui.theme.ConnectionStatusBadge
 import com.leongyutrading.lychinesechess.ui.theme.MiniPieceToken
 import com.leongyutrading.lychinesechess.ui.theme.ModalCloseButton
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import com.leongyutrading.lychinesechess.viewmodel.OnlineGameController
 import com.leongyutrading.lychinesechess.viewmodel.OnlineGameUiState
@@ -94,7 +93,7 @@ fun OnlineGameScreen(
                     .weight(1f)
                     .widthIn(max = 620.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
+                    .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // 顶部栏：房间号 · 好友切磋 + 绿点「在线」
@@ -102,6 +101,7 @@ fun OnlineGameScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
                         .padding(top = 4.dp)
                 ) {
                     CircleBackButton(onClick = {
@@ -133,23 +133,26 @@ fun OnlineGameScreen(
                 }
 
                 // 上方对手信息栏
-                PlayerStatusCard(
-                    titlePrefix = "${uiState.opponentDisplayName} · ",
-                    side = uiState.opponentSide,
-                    subtitle = if (uiState.opponentOnline) "连线正常" else "对方已离线",
-                    subtitleHighlight = !uiState.opponentOnline,
-                    timerText = formatClock(uiState.opponentElapsedSeconds),
-                    isActive = !uiState.status.isFinished && uiState.sideToMove == uiState.opponentSide,
-                    isLoading = false,
-                    isBot = false
-                )
+                Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                    PlayerStatusCard(
+                        titlePrefix = "${uiState.opponentDisplayName} · ",
+                        side = uiState.opponentSide,
+                        subtitle = if (uiState.opponentOnline) "连线正常" else "对方已离线",
+                        subtitleHighlight = !uiState.opponentOnline,
+                        timerText = formatClock(uiState.opponentElapsedSeconds),
+                        isActive = !uiState.status.isFinished && uiState.sideToMove == uiState.opponentSide,
+                        isLoading = false,
+                        isBot = false
+                    )
+                }
 
-                // 居中 9×10 竹木棋盘
+                // 居中 9×10 放大版竹木棋盘（左右仅留 3dp，最大化横向占比）
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(horizontal = 3.dp)
                 ) {
                     XiangqiBoardCanvas(
                         squares = uiState.squares,
@@ -158,11 +161,11 @@ fun OnlineGameScreen(
                         legalTargets = uiState.legalTargets,
                         lastMove = uiState.lastMove,
                         hintMove = null,
+                        captureEffect = uiState.activeCaptureEffect,
                         isInteractive = uiState.isMyTurn,
                         onTap = controller::handleTap,
                         onSelect = controller::selectPiece,
-                        onDragMove = { f, t -> controller.attemptDragMove(f, t) },
-                        modifier = Modifier.fillMaxHeight()
+                        onDragMove = { f, t -> controller.attemptDragMove(f, t) }
                     )
 
                     if (uiState.showCheckBanner) {
@@ -182,104 +185,109 @@ fun OnlineGameScreen(
                     }
                 }
 
-                // 下方我方信息栏
-                PlayerStatusCard(
-                    titlePrefix = "${uiState.myDisplayName} · ",
-                    side = uiState.mySide,
-                    subtitle = "我方执${uiState.mySide.shortName} · 累计用时",
-                    subtitleHighlight = false,
-                    timerText = formatClock(uiState.myElapsedSeconds),
-                    isActive = !uiState.status.isFinished && uiState.sideToMove == uiState.mySide,
-                    isLoading = false,
-                    isBot = false
-                )
-
-                // 轮次提示（好友切磋无局势评估条与提示）
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
                 ) {
+                    // 下方我方信息栏
+                    PlayerStatusCard(
+                        titlePrefix = "${uiState.myDisplayName} · ",
+                        side = uiState.mySide,
+                        subtitle = "我方执${uiState.mySide.shortName} · 累计用时",
+                        subtitleHighlight = false,
+                        timerText = formatClock(uiState.myElapsedSeconds),
+                        isActive = !uiState.status.isFinished && uiState.sideToMove == uiState.mySide,
+                        isLoading = false,
+                        isBot = false
+                    )
+
+                    // 轮次提示（好友切磋无局势评估条与提示）
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(XiangqiColors.ParchmentTint)
-                            .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
-                            .padding(horizontal = 16.dp, vertical = 5.dp)
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(if (uiState.sideToMove == PieceColor.RED) XiangqiColors.Vermilion else XiangqiColors.BlackPieceText)
-                        )
-                        Text(
-                            text = uiState.turnStatusText,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (uiState.status is GameStatus.Check) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
-                        )
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.ParchmentTint)
+                                .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
+                                .padding(horizontal = 16.dp, vertical = 5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (uiState.sideToMove == PieceColor.RED) XiangqiColors.Vermilion else XiangqiColors.BlackPieceText)
+                            )
+                            Text(
+                                text = uiState.turnStatusText,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.status is GameStatus.Check) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
+                            )
+                        }
                     }
-                }
 
-                // 底部三按钮：对局中为 请求悔棋/求和/认输；终局留盘复盘时提供 新局/结算/返回
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (uiState.status.isFinished) {
-                        GameToolButton(
-                            label = if (uiState.waitingForRematchReply) "等待确认" else "新局",
-                            icon = Icons.Filled.Refresh,
-                            enabled = uiState.opponentOnline && !uiState.waitingForRematchReply,
-                            onClick = { controller.requestRematch() },
-                            modifier = Modifier.weight(1f)
-                        )
-                        GameToolButton(
-                            label = "结算",
-                            icon = Icons.Filled.EmojiEvents,
-                            enabled = uiState.settlement != null,
-                            onClick = { controller.reopenSettlement() },
-                            modifier = Modifier.weight(1f)
-                        )
-                        GameToolButton(
-                            label = "返回",
-                            icon = Icons.Filled.Home,
-                            enabled = true,
-                            onClick = {
-                                controller.leaveMatchToLobby()
-                                onReturnToLobby()
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        GameToolButton(
-                            label = if (uiState.waitingForUndoReply) "等待回复" else "请求悔棋",
-                            icon = Icons.AutoMirrored.Filled.Undo,
-                            enabled = uiState.canRequestUndo,
-                            onClick = { controller.requestUndo() },
-                            modifier = Modifier.weight(1f)
-                        )
-                        GameToolButton(
-                            label = if (uiState.waitingForDrawReply) "等待回复" else "求和",
-                            icon = Icons.Filled.Handshake,
-                            enabled = uiState.canRequestDraw,
-                            onClick = { controller.requestDraw() },
-                            modifier = Modifier.weight(1f)
-                        )
-                        GameToolButton(
-                            label = "认输",
-                            icon = Icons.Filled.Flag,
-                            enabled = !uiState.status.isFinished,
-                            onClick = { showResignConfirm = true },
-                            modifier = Modifier.weight(1f)
-                        )
+                    // 底部三按钮：对局中为 请求悔棋/求和/认输；终局留盘复盘时提供 新局/结算/返回
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (uiState.status.isFinished) {
+                            GameToolButton(
+                                label = if (uiState.waitingForRematchReply) "等待确认" else "新局",
+                                icon = Icons.Filled.Refresh,
+                                enabled = uiState.opponentOnline && !uiState.waitingForRematchReply,
+                                onClick = { controller.requestRematch() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            GameToolButton(
+                                label = "结算",
+                                icon = Icons.Filled.EmojiEvents,
+                                enabled = uiState.settlement != null,
+                                onClick = { controller.reopenSettlement() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            GameToolButton(
+                                label = "返回",
+                                icon = Icons.Filled.Home,
+                                enabled = true,
+                                onClick = {
+                                    controller.leaveMatchToLobby()
+                                    onReturnToLobby()
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            GameToolButton(
+                                label = if (uiState.waitingForUndoReply) "等待回复" else "请求悔棋",
+                                icon = Icons.AutoMirrored.Filled.Undo,
+                                enabled = uiState.canRequestUndo,
+                                onClick = { controller.requestUndo() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            GameToolButton(
+                                label = if (uiState.waitingForDrawReply) "等待回复" else "求和",
+                                icon = Icons.Filled.Handshake,
+                                enabled = uiState.canRequestDraw,
+                                onClick = { controller.requestDraw() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            GameToolButton(
+                                label = "认输",
+                                icon = Icons.Filled.Flag,
+                                enabled = !uiState.status.isFinished,
+                                onClick = { showResignConfirm = true },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
-
-            SignatureFooter()
         }
 
         // 顶部状态 Toast

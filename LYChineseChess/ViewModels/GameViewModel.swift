@@ -27,6 +27,7 @@ public final class GameViewModel: ObservableObject {
     @Published public private(set) var checkBannerText: String = "将军！"
     @Published public var showCheckmateBanner: Bool = false
     @Published public private(set) var checkmateSubtitle: String = ""
+    @Published public private(set) var activeCaptureEffect: CaptureEffectEvent?
     @Published public var showSettlementOverlay: Bool = false
     @Published public private(set) var latestMatchRecord: MatchRecord?
 
@@ -42,6 +43,7 @@ public final class GameViewModel: ObservableObject {
     private var timerTask: Task<Void, Never>?
     private var checkBannerTask: Task<Void, Never>?
     private var checkmateRevealTask: Task<Void, Never>?
+    private var captureEffectTask: Task<Void, Never>?
     private var hasRecordedCurrentMatch: Bool = false
 
     public init(
@@ -67,6 +69,7 @@ public final class GameViewModel: ObservableObject {
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
+        captureEffectTask?.cancel()
     }
 
     // MARK: - 计算属性
@@ -255,6 +258,7 @@ public final class GameViewModel: ObservableObject {
         showCheckBanner = false
         showCheckmateBanner = false
         checkmateSubtitle = ""
+        activeCaptureEffect = nil
         showSettlementOverlay = false
         latestMatchRecord = nil
         hasRecordedCurrentMatch = false
@@ -286,12 +290,17 @@ public final class GameViewModel: ObservableObject {
 
     private func commitMove(_ move: ChessMove, byPlayer: Bool) {
         let moverColor = board.sideToMove
+        let captured = move.capturedPiece ?? board.piece(at: move.to)
         board.makeMove(move)
         lastMove = move
         clearSelection()
         hintMove = nil
         hintTask?.cancel()
         isHintComputing = false
+
+        if let captured {
+            triggerCaptureEffect(at: move.to, capturedPiece: captured)
+        }
 
         // 生成解耦 JSON 走子协议报文（供二期 WebSocket 同步复用）
         let protocolMsg = MoveProtocolMessage(
@@ -320,7 +329,7 @@ public final class GameViewModel: ObservableObject {
             triggerCheckBanner(text: "将军！")
 
         case .playing:
-            let effect: SoundHapticManager.Effect = (move.capturedPiece != nil) ? .capture : .move
+            let effect: SoundHapticManager.Effect = (captured != nil) ? .capture : .move
             SoundHapticManager.shared.play(
                 effect,
                 soundEnabled: ratingStore.soundEnabled,
@@ -330,6 +339,19 @@ public final class GameViewModel: ObservableObject {
 
         if byPlayer {
             scheduleAIMoveIfNeeded()
+        }
+    }
+
+    private func triggerCaptureEffect(at position: BoardPosition, capturedPiece: Piece) {
+        captureEffectTask?.cancel()
+        let event = CaptureEffectEvent(position: position, capturedPiece: capturedPiece)
+        activeCaptureEffect = event
+        captureEffectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            guard let self, !Task.isCancelled else { return }
+            if self.activeCaptureEffect?.id == event.id {
+                self.activeCaptureEffect = nil
+            }
         }
     }
 
@@ -498,6 +520,7 @@ public final class GameViewModel: ObservableObject {
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
+        captureEffectTask?.cancel()
     }
 
     public static func formatClock(_ seconds: Int) -> String {

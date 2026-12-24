@@ -41,6 +41,17 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Extract Android version info
+        id: ver
+        run: |
+          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | sed -E 's/.*=\s*([0-9]+).*/\1/')
+          APK_NAME="LY-Chinese-Chess-v${VERSION_NAME}-build${VERSION_CODE}.apk"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building ${APK_NAME}"
+
       - name: Run Android unit tests
         run: ./gradlew testDebugUnitTest
 
@@ -48,12 +59,12 @@ jobs:
         run: |
           ./gradlew assembleDebug
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/LY-Chinese-Chess-Android.apk
-          ls -lh dist/LY-Chinese-Chess-Android.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/${{ steps.ver.outputs.apk_name }}"
+          ls -lh "dist/${{ steps.ver.outputs.apk_name }}"
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: LY-Chinese-Chess-Android.apk
-          path: android/dist/LY-Chinese-Chess-Android.apk
+          name: ${{ steps.ver.outputs.apk_name }}
+          path: android/dist/${{ steps.ver.outputs.apk_name }}
           retention-days: 30

@@ -33,8 +33,6 @@ public struct HomeView: View {
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                 }
-
-                SignatureFooterView()
             }
         }
         .navigationBarBackButtonHidden(true)

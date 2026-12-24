@@ -45,7 +45,6 @@ import com.leongyutrading.lychinesechess.core.service.PlayerProfileState
 import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.MiniPieceToken
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiRedSeal
 
@@ -237,8 +236,6 @@ fun AISetupScreen(
                     )
                 }
             }
-
-            SignatureFooter()
         }
     }
 }

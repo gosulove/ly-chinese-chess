@@ -39,8 +39,6 @@ public struct StatsView: View {
                     .frame(maxWidth: 580)
                     .frame(maxWidth: .infinity)
                 }
-
-                SignatureFooterView()
             }
         }
         .navigationBarBackButtonHidden(true)

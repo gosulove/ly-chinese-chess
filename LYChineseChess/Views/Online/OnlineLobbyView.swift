@@ -71,8 +71,6 @@ public struct OnlineLobbyView: View {
                     .frame(maxWidth: 540)
                     .frame(maxWidth: .infinity)
                 }
-
-                SignatureFooterView()
             }
         }
         .navigationBarBackButtonHidden(true)

@@ -6,6 +6,7 @@ import com.leongyutrading.lychinesechess.core.engine.XiangqiEvaluator
 import com.leongyutrading.lychinesechess.core.engine.XiangqiRules
 import com.leongyutrading.lychinesechess.core.model.AIDifficulty
 import com.leongyutrading.lychinesechess.core.model.BoardPos
+import com.leongyutrading.lychinesechess.core.model.CaptureEffectEvent
 import com.leongyutrading.lychinesechess.core.model.ChessMove
 import com.leongyutrading.lychinesechess.core.model.GameEndReason
 import com.leongyutrading.lychinesechess.core.model.GameStatus
@@ -49,6 +50,7 @@ data class AIGameUiState(
     val showCheckBanner: Boolean = false,
     val showCheckmateBanner: Boolean = false,
     val checkmateSubtitle: String = "",
+    val activeCaptureEffect: CaptureEffectEvent? = null,
     val showSettlementModal: Boolean = false,
     val settlementRecord: MatchRecord? = null
 ) {
@@ -81,6 +83,7 @@ class AIGameController(
     private var timerJob: Job? = null
     private var checkBannerJob: Job? = null
     private var checkmateRevealJob: Job? = null
+    private var captureEffectJob: Job? = null
     private var hasRecordedMatch = false
 
     private val _uiState = MutableStateFlow(AIGameUiState())
@@ -153,6 +156,7 @@ class AIGameController(
         val state = _uiState.value
         if (!state.canUndo) return
         hintJob?.cancel()
+        captureEffectJob?.cancel()
         board.unmakeLastMove()
         board.unmakeLastMove()
         val st = XiangqiRules.evaluateStatus(board)
@@ -165,6 +169,7 @@ class AIGameController(
             lastMove = board.lastMove,
             hintMove = null,
             isHintComputing = false,
+            activeCaptureEffect = null,
             plyCount = board.plyCount,
             evaluationScore = XiangqiEvaluator.displayScoreForRed(board),
             aiStatusLine = "已悔棋 · 等待走子"
@@ -215,6 +220,7 @@ class AIGameController(
     }
 
     private fun commitMove(move: ChessMove, byPlayer: Boolean) {
+        val captured = move.capturedPiece ?: board.pieceAt(move.to)
         board.makeMove(move)
         hintJob?.cancel()
         val nextStatus = XiangqiRules.evaluateStatus(board)
@@ -230,6 +236,9 @@ class AIGameController(
             plyCount = board.plyCount,
             evaluationScore = XiangqiEvaluator.displayScoreForRed(board)
         )
+        if (captured != null) {
+            triggerCaptureEffect(move.to, captured)
+        }
 
         when (nextStatus) {
             is GameStatus.Finished -> {
@@ -241,13 +250,26 @@ class AIGameController(
                 triggerCheckBanner()
             }
             GameStatus.Playing -> {
-                val eff = if (move.capturedPiece != null) SoundHapticManager.Effect.CAPTURE else SoundHapticManager.Effect.MOVE
+                val eff = if (captured != null) SoundHapticManager.Effect.CAPTURE else SoundHapticManager.Effect.MOVE
                 playEffect(eff)
             }
         }
 
         if (byPlayer) {
             scheduleAIMove()
+        }
+    }
+
+    private fun triggerCaptureEffect(position: BoardPos, capturedPiece: Piece) {
+        captureEffectJob?.cancel()
+        val event = CaptureEffectEvent(position = position, capturedPiece = capturedPiece)
+        _uiState.value = _uiState.value.copy(activeCaptureEffect = event)
+        captureEffectJob = scope.launch {
+            delay(380L)
+            if (!isActive) return@launch
+            if (_uiState.value.activeCaptureEffect?.id == event.id) {
+                _uiState.value = _uiState.value.copy(activeCaptureEffect = null)
+            }
         }
     }
 
@@ -391,6 +413,7 @@ class AIGameController(
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
+        captureEffectJob?.cancel()
     }
 
     private fun playEffect(effect: SoundHapticManager.Effect) {

@@ -28,8 +28,6 @@ public struct WaitingRoomView: View {
                     .frame(maxWidth: 480)
 
                 Spacer(minLength: 16)
-
-                SignatureFooterView()
             }
         }
         .navigationBarBackButtonHidden(true)

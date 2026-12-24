@@ -42,10 +42,10 @@ public struct GameView: View {
                 aiTopCard
                     .padding(.horizontal, 14)
 
-                // 居中的标准 9×10 中国象棋竹木棋盘
+                // 居中的标准 9×10 中国象棋竹木棋盘（最小边距以最大化横向占比）
                 ZStack {
                     XiangqiBoardView(viewModel: viewModel)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 3)
 
                     // 轻量「将军！」文字浮层提示
                     if viewModel.showCheckBanner {
@@ -79,8 +79,7 @@ public struct GameView: View {
                     bottomToolbar
                 }
                 .padding(.horizontal, 14)
-
-                SignatureFooterView()
+                .padding(.bottom, 8)
             }
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

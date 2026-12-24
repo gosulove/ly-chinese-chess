@@ -34,8 +34,6 @@ public struct NicknameSetupView: View {
                     .frame(maxWidth: 500)
                     .frame(maxWidth: .infinity)
                 }
-
-                SignatureFooterView()
             }
         }
         .onTapGesture {

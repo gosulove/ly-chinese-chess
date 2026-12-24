@@ -26,7 +26,7 @@ class SoundHapticManager(context: Context) {
     private val buffers: Map<Effect, ShortArray> = mapOf(
         Effect.SELECT to synthesizeWoodTap(0.045, 680.0, 0.35, false),
         Effect.MOVE to synthesizeWoodTap(0.095, 420.0, 0.82, false),
-        Effect.CAPTURE to synthesizeWoodTap(0.135, 330.0, 0.95, true),
+        Effect.CAPTURE to synthesizeWoodTap(0.165, 295.0, 1.0, true),
         Effect.CHECK to synthesizeCheckChime(),
         Effect.VICTORY to synthesizeArpeggio(doubleArrayOf(523.25, 659.25, 783.99, 1046.50), 0.085),
         Effect.DEFEAT to synthesizeArpeggio(doubleArrayOf(440.0, 392.0, 329.63), 0.12)
@@ -95,7 +95,7 @@ class SoundHapticManager(context: Context) {
             val (durationMs, amplitude) = when (effect) {
                 Effect.SELECT -> 12L to 65
                 Effect.MOVE -> 22L to 120
-                Effect.CAPTURE -> 35L to 190
+                Effect.CAPTURE -> 42L to 225
                 Effect.CHECK -> 65L to 235
                 Effect.VICTORY -> 45L to 170
                 Effect.DEFEAT -> 40L to 150

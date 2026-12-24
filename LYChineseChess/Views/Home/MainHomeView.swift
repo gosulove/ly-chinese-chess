@@ -38,8 +38,6 @@ public struct MainHomeView: View {
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                 }
-
-                SignatureFooterView()
             }
         }
         .toolbar(.hidden, for: .navigationBar)

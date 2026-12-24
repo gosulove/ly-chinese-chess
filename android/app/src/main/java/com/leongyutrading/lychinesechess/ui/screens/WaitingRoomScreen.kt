@@ -56,7 +56,6 @@ import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.ConnectionStatusBadge
 import com.leongyutrading.lychinesechess.ui.theme.MiniPieceToken
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
-import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
 import com.leongyutrading.lychinesechess.viewmodel.OnlineGameController
 import com.leongyutrading.lychinesechess.viewmodel.OnlineGameUiState
@@ -257,7 +256,6 @@ fun WaitingRoomScreen(
             }
 
             Spacer(Modifier.weight(1f))
-            SignatureFooter()
         }
     }
 }

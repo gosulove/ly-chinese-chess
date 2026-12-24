@@ -47,6 +47,9 @@ data class AIGameUiState(
     val aiElapsedSeconds: Int = 0,
     val plyCount: Int = 0,
     val showCheckBanner: Boolean = false,
+    val showCheckmateBanner: Boolean = false,
+    val checkmateSubtitle: String = "",
+    val showSettlementModal: Boolean = false,
     val settlementRecord: MatchRecord? = null
 ) {
     val aiSide: PieceColor get() = playerSide.opposite
@@ -77,6 +80,7 @@ class AIGameController(
     private var hintJob: Job? = null
     private var timerJob: Job? = null
     private var checkBannerJob: Job? = null
+    private var checkmateRevealJob: Job? = null
     private var hasRecordedMatch = false
 
     private val _uiState = MutableStateFlow(AIGameUiState())
@@ -199,7 +203,7 @@ class AIGameController(
     }
 
     fun dismissSettlement() {
-        _uiState.value = _uiState.value.copy(settlementRecord = null)
+        _uiState.value = _uiState.value.copy(showSettlementModal = false)
     }
 
     fun stop() {
@@ -290,6 +294,7 @@ class AIGameController(
 
     private fun finishGame(winner: PieceColor?, reason: GameEndReason) {
         timerJob?.cancel()
+        checkBannerJob?.cancel()
         if (hasRecordedMatch) return
         hasRecordedMatch = true
 
@@ -308,14 +313,50 @@ class AIGameController(
             totalRounds = rounds,
             durationSeconds = state.totalElapsedSeconds
         )
-        _uiState.value = state.copy(
-            status = GameStatus.Finished(winner, reason),
-            isAIThinking = false,
-            selectedPos = null,
-            legalTargets = emptySet(),
-            settlementRecord = record
-        )
-        playEffect(if (result == PlayerMatchResult.WIN) SoundHapticManager.Effect.VICTORY else SoundHapticManager.Effect.DEFEAT)
+        val resultEffect = if (result == PlayerMatchResult.WIN) SoundHapticManager.Effect.VICTORY else SoundHapticManager.Effect.DEFEAT
+
+        if (reason == GameEndReason.CHECKMATE || reason == GameEndReason.STALEMATE) {
+            val subtitle = if (winner != null) {
+                if (reason == GameEndReason.STALEMATE) "${winner.displayName}胜 · 困毙" else "${winner.displayName}绝杀获胜"
+            } else {
+                reason.title
+            }
+            _uiState.value = state.copy(
+                status = GameStatus.Finished(winner, reason),
+                isAIThinking = false,
+                selectedPos = null,
+                legalTargets = emptySet(),
+                showCheckBanner = false,
+                showCheckmateBanner = true,
+                checkmateSubtitle = subtitle,
+                showSettlementModal = false,
+                settlementRecord = record
+            )
+            playEffect(SoundHapticManager.Effect.CHECK)
+
+            checkmateRevealJob?.cancel()
+            checkmateRevealJob = scope.launch {
+                delay(3000L)
+                if (!isActive) return@launch
+                _uiState.value = _uiState.value.copy(
+                    showCheckmateBanner = false,
+                    showSettlementModal = true
+                )
+                playEffect(resultEffect)
+            }
+        } else {
+            _uiState.value = state.copy(
+                status = GameStatus.Finished(winner, reason),
+                isAIThinking = false,
+                selectedPos = null,
+                legalTargets = emptySet(),
+                showCheckBanner = false,
+                showCheckmateBanner = false,
+                showSettlementModal = true,
+                settlementRecord = record
+            )
+            playEffect(resultEffect)
+        }
     }
 
     private fun triggerCheckBanner() {
@@ -349,6 +390,7 @@ class AIGameController(
         hintJob?.cancel()
         timerJob?.cancel()
         checkBannerJob?.cancel()
+        checkmateRevealJob?.cancel()
     }
 
     private fun playEffect(effect: SoundHapticManager.Effect) {

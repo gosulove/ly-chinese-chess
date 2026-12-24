@@ -63,8 +63,10 @@ import com.leongyutrading.lychinesechess.core.model.RankTier
 import com.leongyutrading.lychinesechess.core.model.formatClock
 import com.leongyutrading.lychinesechess.core.service.PlayerProfileState
 import com.leongyutrading.lychinesechess.ui.components.XiangqiBoardCanvas
+import com.leongyutrading.lychinesechess.ui.theme.CheckmateSealBanner
 import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
 import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
+import com.leongyutrading.lychinesechess.ui.theme.ModalCloseButton
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
 import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
@@ -303,9 +305,16 @@ fun AIGameScreen(
             SignatureFooter()
         }
 
-        // 终局结算浮层
+        // 屏幕正中央醒目「绝杀」印章动效（停留 3 秒后自动弹出结算浮层）
+        CheckmateSealBanner(
+            visible = uiState.showCheckmateBanner,
+            subtitle = uiState.checkmateSubtitle,
+            modifier = Modifier.align(Alignment.Center)
+        )
+
+        // 终局结算浮层（右上角 × 关闭后保留终局棋盘供复盘）
         val record = uiState.settlementRecord
-        if (record != null) {
+        if (uiState.showSettlementModal && record != null) {
             AIGameOverOverlay(
                 record = record,
                 onPlayAgain = { controller.startNewGame(uiState.difficulty, uiState.playerSide) },
@@ -316,7 +325,8 @@ fun AIGameScreen(
                 onBackHome = {
                     controller.stop()
                     onBackHome()
-                }
+                },
+                onClose = { controller.dismissSettlement() }
             )
         }
     }
@@ -470,7 +480,8 @@ private fun AIGameOverOverlay(
     record: MatchRecord,
     onPlayAgain: () -> Unit,
     onOpenStats: () -> Unit,
-    onBackHome: () -> Unit
+    onBackHome: () -> Unit,
+    onClose: () -> Unit
 ) {
     val headline = when (record.result) {
         PlayerMatchResult.WIN -> "恭喜获胜"
@@ -498,11 +509,19 @@ private fun AIGameOverOverlay(
             cornerRadius = 20.dp,
             modifier = Modifier.widthIn(max = 350.dp).fillMaxWidth()
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(22.dp)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ModalCloseButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp)
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(22.dp)
+                ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -575,6 +594,7 @@ private fun AIGameOverOverlay(
                         Text("返回首页", fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = XiangqiColors.InkSecondary)
                     }
                 }
+            }
             }
         }
     }

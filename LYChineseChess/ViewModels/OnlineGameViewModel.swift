@@ -59,7 +59,10 @@ public final class OnlineGameViewModel: ObservableObject {
 
     @Published public var incomingRequest: OnlineIncomingRequest?
     @Published public var settlement: OnlineSettlementSummary?
+    @Published public var showSettlementOverlay: Bool = false
     @Published public var showCheckBanner: Bool = false
+    @Published public var showCheckmateBanner: Bool = false
+    @Published public private(set) var checkmateSubtitle: String = ""
     @Published public var toastMessage: String?
     @Published public var lobbyErrorMessage: String?
     @Published public private(set) var waitingForUndoReply: Bool = false
@@ -77,6 +80,7 @@ public final class OnlineGameViewModel: ObservableObject {
     private var isHostCreator: Bool = true
     private var timerTask: Task<Void, Never>?
     private var checkBannerTask: Task<Void, Never>?
+    private var checkmateRevealTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
 
     public init(ratingStore: RatingStore) {
@@ -89,6 +93,7 @@ public final class OnlineGameViewModel: ObservableObject {
     deinit {
         timerTask?.cancel()
         checkBannerTask?.cancel()
+        checkmateRevealTask?.cancel()
         toastTask?.cancel()
     }
 
@@ -204,11 +209,17 @@ public final class OnlineGameViewModel: ObservableObject {
 
     public func leaveMatchToLobby() {
         timerTask?.cancel()
+        checkBannerTask?.cancel()
+        checkmateRevealTask?.cancel()
         isWaitingForOpponent = false
         isInActiveMatch = false
         opponentOnline = false
         incomingRequest = nil
         settlement = nil
+        showSettlementOverlay = false
+        showCheckBanner = false
+        showCheckmateBanner = false
+        checkmateSubtitle = ""
         waitingForUndoReply = false
         waitingForDrawReply = false
         waitingForRematchReply = false
@@ -220,14 +231,33 @@ public final class OnlineGameViewModel: ObservableObject {
 
     public func disconnectCompletely() {
         timerTask?.cancel()
+        checkBannerTask?.cancel()
+        checkmateRevealTask?.cancel()
         isWaitingForOpponent = false
         isInActiveMatch = false
         opponentOnline = false
         incomingRequest = nil
         settlement = nil
+        showSettlementOverlay = false
+        showCheckBanner = false
+        showCheckmateBanner = false
+        checkmateSubtitle = ""
         roomCode = ""
         client.disconnect()
         connectionState = .disconnected
+    }
+
+    public func dismissSettlementOverlay() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            showSettlementOverlay = false
+        }
+    }
+
+    public func reopenSettlementOverlay() {
+        guard settlement != nil else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+            showSettlementOverlay = true
+        }
     }
 
     // MARK: - 棋盘走子交互
@@ -515,6 +545,8 @@ public final class OnlineGameViewModel: ObservableObject {
     }
 
     private func resetBoardForNewOnlineRound() {
+        checkBannerTask?.cancel()
+        checkmateRevealTask?.cancel()
         board = XiangqiBoard()
         status = .playing
         selectedPosition = nil
@@ -525,6 +557,10 @@ public final class OnlineGameViewModel: ObservableObject {
         opponentElapsedSeconds = 0
         incomingRequest = nil
         settlement = nil
+        showSettlementOverlay = false
+        showCheckBanner = false
+        showCheckmateBanner = false
+        checkmateSubtitle = ""
         waitingForUndoReply = false
         waitingForDrawReply = false
         waitingForRematchReply = false
@@ -534,6 +570,8 @@ public final class OnlineGameViewModel: ObservableObject {
 
     private func finishOnlineMatch(winner: PieceColor?, reason: GameEndReason) {
         timerTask?.cancel()
+        checkBannerTask?.cancel()
+        showCheckBanner = false
         status = .finished(winner: winner, reason: reason)
         incomingRequest = nil
         waitingForUndoReply = false
@@ -550,16 +588,51 @@ public final class OnlineGameViewModel: ObservableObject {
             totalRounds: rounds,
             durationSeconds: totalElapsedSeconds
         )
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
-            settlement = summary
-        }
-
+        settlement = summary
         let soundEffect: SoundHapticManager.Effect = (summary.playerResult == .win) ? .victory : .defeat
-        SoundHapticManager.shared.play(
-            soundEffect,
-            soundEnabled: ratingStore.soundEnabled,
-            hapticsEnabled: ratingStore.hapticsEnabled
-        )
+
+        // 绝杀 / 困毙：先停留 3 秒居中「绝杀」印章动效，再自动弹出结算弹窗
+        if reason == .checkmate || reason == .stalemate {
+            SoundHapticManager.shared.play(
+                .check,
+                soundEnabled: ratingStore.soundEnabled,
+                hapticsEnabled: ratingStore.hapticsEnabled
+            )
+            checkmateSubtitle = {
+                if let winner {
+                    return reason == .stalemate ? "\(winner.displayName)胜 · 困毙" : "\(winner.displayName)绝杀获胜"
+                }
+                return reason.title
+            }()
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                showCheckmateBanner = true
+            }
+            checkmateRevealTask?.cancel()
+            checkmateRevealTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    self.showCheckmateBanner = false
+                }
+                SoundHapticManager.shared.play(
+                    soundEffect,
+                    soundEnabled: self.ratingStore.soundEnabled,
+                    hapticsEnabled: self.ratingStore.hapticsEnabled
+                )
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                    self.showSettlementOverlay = true
+                }
+            }
+        } else {
+            SoundHapticManager.shared.play(
+                soundEffect,
+                soundEnabled: ratingStore.soundEnabled,
+                hapticsEnabled: ratingStore.hapticsEnabled
+            )
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) {
+                showSettlementOverlay = true
+            }
+        }
     }
 
     private func triggerCheckBanner() {

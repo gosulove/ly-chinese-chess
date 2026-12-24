@@ -364,3 +364,97 @@ public struct ChineseFramedCardBackground: View {
         }
     }
 }
+
+/// 弹窗右上角圆形浅底关闭按钮「×」（用于复盘查看终局棋盘）
+public struct ModalCloseButton: View {
+    let action: () -> Void
+
+    public init(action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(XiangqiTheme.parchmentTint)
+                    .overlay(
+                        Circle().stroke(XiangqiTheme.cardBorder, lineWidth: 1)
+                    )
+                    .shadow(color: Color(red: 0.38, green: 0.26, blue: 0.12).opacity(0.08), radius: 3, x: 0, y: 1)
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(XiangqiTheme.inkSecondary)
+            }
+            .frame(width: 30, height: 30)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("关闭弹窗查看棋盘")
+    }
+}
+
+/// 屏幕中央醒目「绝杀」暖宣纸/朱红印章动效横幅（停留 3 秒后弹出结算框）
+public struct CheckmateSealBanner: View {
+    public let subtitle: String
+
+    public init(subtitle: String = "") {
+        self.subtitle = subtitle
+    }
+
+    public var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                // 朱红印章主体
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.792, green: 0.235, blue: 0.165),
+                                XiangqiTheme.vermilionDark
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(XiangqiTheme.pieceWoodLight, lineWidth: 2.5)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .stroke(XiangqiTheme.pieceWoodLight.opacity(0.72), lineWidth: 1.1)
+                            .padding(5)
+                    )
+                    .shadow(color: XiangqiTheme.vermilionDark.opacity(0.42), radius: 18, x: 0, y: 8)
+
+                VStack(spacing: 4) {
+                    Text("绝 杀")
+                        .font(XiangqiTheme.pieceFont(size: 46))
+                        .foregroundStyle(XiangqiTheme.pieceWoodLight)
+                        .tracking(4)
+
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(XiangqiTheme.pieceWoodLight.opacity(0.92))
+                            .tracking(1)
+                    }
+                }
+                .padding(.horizontal, 36)
+                .padding(.vertical, 18)
+            }
+            .fixedSize()
+        }
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(XiangqiTheme.paperBackground.opacity(0.94))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .stroke(XiangqiTheme.cardSelectedBorder, lineWidth: 1.5)
+                )
+                .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 10)
+        )
+        .allowsHitTesting(false)
+    }
+}

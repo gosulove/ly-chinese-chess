@@ -1,5 +1,12 @@
 package com.leongyutrading.lychinesechess.ui.theme
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -353,4 +361,95 @@ fun SignatureFooter(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .padding(vertical = 7.dp)
     )
+}
+
+@Composable
+fun ModalCloseButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = XiangqiColors.ParchmentTint,
+        border = BorderStroke(1.dp, XiangqiColors.CardBorder),
+        shadowElevation = 2.dp,
+        modifier = modifier.size(30.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "关闭弹窗查看棋盘",
+                tint = XiangqiColors.InkSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun CheckmateSealBanner(
+    visible: Boolean,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(
+            initialScale = 0.72f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        ) + fadeIn(animationSpec = tween(220)),
+        exit = fadeOut(animationSpec = tween(260)),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .shadow(14.dp, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(XiangqiColors.PaperBg.copy(alpha = 0.94f))
+                .border(1.5.dp, XiangqiColors.CardSelectedBorder, RoundedCornerShape(24.dp))
+                .padding(8.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(XiangqiColors.VermilionBright, XiangqiColors.VermilionDark)
+                        )
+                    )
+                    .border(2.5.dp, XiangqiColors.PieceWoodLight, RoundedCornerShape(18.dp))
+                    .padding(5.dp)
+                    .border(1.1.dp, XiangqiColors.PieceWoodLight.copy(alpha = 0.72f), RoundedCornerShape(13.dp))
+                    .padding(horizontal = 36.dp, vertical = 18.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "绝 杀",
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                        letterSpacing = 4.sp,
+                        color = XiangqiColors.PieceWoodLight
+                    )
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.sp,
+                            color = XiangqiColors.PieceWoodLight.copy(alpha = 0.92f)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

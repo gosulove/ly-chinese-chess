@@ -85,7 +85,13 @@ public struct GameView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // 终局胜负结算浮层
+            // 屏幕正中央醒目「绝杀」印章动效（停留 3 秒后弹出结算浮层）
+            if viewModel.showCheckmateBanner {
+                CheckmateSealBanner(subtitle: viewModel.checkmateSubtitle)
+                    .transition(.scale(scale: 0.72).combined(with: .opacity))
+            }
+
+            // 终局胜负结算浮层（右上角 × 关闭后可留盘复盘）
             if viewModel.showSettlementOverlay, let record = viewModel.latestMatchRecord {
                 GameOverOverlay(
                     record: record,
@@ -98,6 +104,9 @@ public struct GameView: View {
                     },
                     onBackHome: {
                         onDismissToHome()
+                    },
+                    onClose: {
+                        viewModel.dismissSettlementOverlay()
                     }
                 )
                 .transition(.opacity)

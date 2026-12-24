@@ -69,7 +69,10 @@ data class OnlineGameUiState(
     val opponentElapsedSeconds: Int = 0,
     val incomingRequest: OnlineIncomingRequest? = null,
     val settlement: OnlineSettlementSummary? = null,
+    val showSettlementModal: Boolean = false,
     val showCheckBanner: Boolean = false,
+    val showCheckmateBanner: Boolean = false,
+    val checkmateSubtitle: String = "",
     val toastMessage: String? = null,
     val lobbyErrorMessage: String? = null,
     val waitingForUndoReply: Boolean = false,
@@ -107,6 +110,7 @@ class OnlineGameController(
     private var pendingUndoRequesterSide: PieceColor? = null
     private var timerJob: Job? = null
     private var checkBannerJob: Job? = null
+    private var checkmateRevealJob: Job? = null
     private var toastJob: Job? = null
 
     var onNavigateToWaitingRoom: (() -> Unit)? = null
@@ -178,6 +182,8 @@ class OnlineGameController(
 
     fun cancelWaitingAndLeave() {
         timerJob?.cancel()
+        checkBannerJob?.cancel()
+        checkmateRevealJob?.cancel()
         client.disconnect()
         _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
         ensureConnected()
@@ -185,6 +191,8 @@ class OnlineGameController(
 
     fun leaveMatchToLobby() {
         timerJob?.cancel()
+        checkBannerJob?.cancel()
+        checkmateRevealJob?.cancel()
         client.disconnect()
         _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
         ensureConnected()
@@ -192,8 +200,20 @@ class OnlineGameController(
 
     fun disconnectCompletely() {
         timerJob?.cancel()
+        checkBannerJob?.cancel()
+        checkmateRevealJob?.cancel()
         client.disconnect()
         _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
+    }
+
+    fun dismissSettlement() {
+        _uiState.value = _uiState.value.copy(showSettlementModal = false)
+    }
+
+    fun reopenSettlement() {
+        if (_uiState.value.settlement != null) {
+            _uiState.value = _uiState.value.copy(showSettlementModal = true)
+        }
     }
 
     fun handleTap(pos: BoardPos) {
@@ -486,6 +506,8 @@ class OnlineGameController(
     }
 
     private fun resetBoardForNewRound() {
+        checkBannerJob?.cancel()
+        checkmateRevealJob?.cancel()
         board = XiangqiBoard()
         pendingUndoRequesterSide = null
         _uiState.value = _uiState.value.copy(
@@ -501,6 +523,10 @@ class OnlineGameController(
             opponentElapsedSeconds = 0,
             incomingRequest = null,
             settlement = null,
+            showSettlementModal = false,
+            showCheckBanner = false,
+            showCheckmateBanner = false,
+            checkmateSubtitle = "",
             waitingForUndoReply = false,
             waitingForDrawReply = false,
             waitingForRematchReply = false
@@ -510,6 +536,7 @@ class OnlineGameController(
 
     private fun finishMatch(winner: PieceColor?, reason: GameEndReason) {
         timerJob?.cancel()
+        checkBannerJob?.cancel()
         val st = _uiState.value
         val rounds = ((board.plyCount + 1) / 2).coerceAtLeast(1)
         val summary = OnlineSettlementSummary(
@@ -522,14 +549,50 @@ class OnlineGameController(
             totalRounds = rounds,
             durationSeconds = st.totalElapsedSeconds
         )
-        _uiState.value = st.copy(
-            status = GameStatus.Finished(winner, reason),
-            incomingRequest = null,
-            waitingForUndoReply = false,
-            waitingForDrawReply = false,
-            settlement = summary
-        )
-        playEffect(if (summary.playerResult == PlayerMatchResult.WIN) SoundHapticManager.Effect.VICTORY else SoundHapticManager.Effect.DEFEAT)
+        val resultEffect = if (summary.playerResult == PlayerMatchResult.WIN) SoundHapticManager.Effect.VICTORY else SoundHapticManager.Effect.DEFEAT
+
+        if (reason == GameEndReason.CHECKMATE || reason == GameEndReason.STALEMATE) {
+            val subtitle = if (winner != null) {
+                if (reason == GameEndReason.STALEMATE) "${winner.displayName}胜 · 困毙" else "${winner.displayName}绝杀获胜"
+            } else {
+                reason.title
+            }
+            _uiState.value = st.copy(
+                status = GameStatus.Finished(winner, reason),
+                incomingRequest = null,
+                waitingForUndoReply = false,
+                waitingForDrawReply = false,
+                showCheckBanner = false,
+                showCheckmateBanner = true,
+                checkmateSubtitle = subtitle,
+                showSettlementModal = false,
+                settlement = summary
+            )
+            playEffect(SoundHapticManager.Effect.CHECK)
+
+            checkmateRevealJob?.cancel()
+            checkmateRevealJob = scope.launch {
+                delay(3000L)
+                if (!isActive) return@launch
+                _uiState.value = _uiState.value.copy(
+                    showCheckmateBanner = false,
+                    showSettlementModal = true
+                )
+                playEffect(resultEffect)
+            }
+        } else {
+            _uiState.value = st.copy(
+                status = GameStatus.Finished(winner, reason),
+                incomingRequest = null,
+                waitingForUndoReply = false,
+                waitingForDrawReply = false,
+                showCheckBanner = false,
+                showCheckmateBanner = false,
+                showSettlementModal = true,
+                settlement = summary
+            )
+            playEffect(resultEffect)
+        }
     }
 
     private fun triggerCheckBanner() {

@@ -6,6 +6,7 @@ public struct GameOverOverlay: View {
     let onPlayAgain: () -> Void
     let onOpenStats: () -> Void
     let onBackHome: () -> Void
+    let onClose: () -> Void
 
     private var headlineText: String {
         switch record.result {
@@ -191,6 +192,10 @@ public struct GameOverOverlay: View {
                     )
                     .shadow(color: Color.black.opacity(0.16), radius: 22, x: 0, y: 10)
             )
+            .overlay(alignment: .topTrailing) {
+                ModalCloseButton(action: onClose)
+                    .padding(14)
+            }
             .padding(.horizontal, 24)
         }
     }

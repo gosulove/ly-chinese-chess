@@ -134,8 +134,14 @@ public struct OnlineGameView: View {
                 .transition(.opacity)
             }
 
-            // 好友切磋结算弹窗（标注不计入 Elo）
-            if let summary = onlineVM.settlement, onlineVM.incomingRequest == nil {
+            // 屏幕正中央醒目「绝杀」印章动效（停留 3 秒后弹出结算浮层）
+            if onlineVM.showCheckmateBanner {
+                CheckmateSealBanner(subtitle: onlineVM.checkmateSubtitle)
+                    .transition(.scale(scale: 0.72).combined(with: .opacity))
+            }
+
+            // 好友切磋结算弹窗（标注不计入 Elo，右上角 × 关闭后可留盘复盘）
+            if onlineVM.showSettlementOverlay, let summary = onlineVM.settlement, onlineVM.incomingRequest == nil {
                 OnlineGameOverModal(
                     summary: summary,
                     waitingForRematch: onlineVM.waitingForRematchReply,
@@ -146,6 +152,9 @@ public struct OnlineGameView: View {
                     onReturnLobby: {
                         onlineVM.leaveMatchToLobby()
                         onReturnToLobby()
+                    },
+                    onClose: {
+                        onlineVM.dismissSettlementOverlay()
                     }
                 )
                 .transition(.opacity)
@@ -274,28 +283,55 @@ public struct OnlineGameView: View {
 
     private var bottomThreeButtonBar: some View {
         HStack(spacing: 10) {
-            OnlineActionButton(
-                title: onlineVM.waitingForUndoReply ? "等待回复" : "请求悔棋",
-                systemImage: "arrow.uturn.backward",
-                isEnabled: onlineVM.canRequestUndo
-            ) {
-                onlineVM.requestUndo()
-            }
+            if onlineVM.status.isFinished {
+                OnlineActionButton(
+                    title: onlineVM.waitingForRematchReply ? "等待确认" : "新局",
+                    systemImage: "arrow.clockwise",
+                    isEnabled: onlineVM.opponentOnline && !onlineVM.waitingForRematchReply
+                ) {
+                    onlineVM.requestRematch()
+                }
 
-            OnlineActionButton(
-                title: onlineVM.waitingForDrawReply ? "等待回复" : "求和",
-                systemImage: "hands.clap",
-                isEnabled: onlineVM.canRequestDraw
-            ) {
-                onlineVM.requestDraw()
-            }
+                OnlineActionButton(
+                    title: "结算",
+                    systemImage: "trophy",
+                    isEnabled: onlineVM.settlement != nil
+                ) {
+                    onlineVM.reopenSettlementOverlay()
+                }
 
-            OnlineActionButton(
-                title: "认输",
-                systemImage: "flag",
-                isEnabled: !onlineVM.status.isFinished
-            ) {
-                showResignConfirm = true
+                OnlineActionButton(
+                    title: "返回",
+                    systemImage: "house",
+                    isEnabled: true
+                ) {
+                    onlineVM.leaveMatchToLobby()
+                    onReturnToLobby()
+                }
+            } else {
+                OnlineActionButton(
+                    title: onlineVM.waitingForUndoReply ? "等待回复" : "请求悔棋",
+                    systemImage: "arrow.uturn.backward",
+                    isEnabled: onlineVM.canRequestUndo
+                ) {
+                    onlineVM.requestUndo()
+                }
+
+                OnlineActionButton(
+                    title: onlineVM.waitingForDrawReply ? "等待回复" : "求和",
+                    systemImage: "hands.clap",
+                    isEnabled: onlineVM.canRequestDraw
+                ) {
+                    onlineVM.requestDraw()
+                }
+
+                OnlineActionButton(
+                    title: "认输",
+                    systemImage: "flag",
+                    isEnabled: !onlineVM.status.isFinished
+                ) {
+                    showResignConfirm = true
+                }
             }
         }
     }
@@ -462,6 +498,7 @@ private struct OnlineGameOverModal: View {
     let opponentOnline: Bool
     let onRematch: () -> Void
     let onReturnLobby: () -> Void
+    let onClose: () -> Void
 
     private var medallionChar: String {
         switch summary.playerResult {
@@ -628,6 +665,10 @@ private struct OnlineGameOverModal: View {
                     cornerRadius: 20
                 )
             )
+            .overlay(alignment: .topTrailing) {
+                ModalCloseButton(action: onClose)
+                    .padding(14)
+            }
             .padding(.horizontal, 22)
         }
     }

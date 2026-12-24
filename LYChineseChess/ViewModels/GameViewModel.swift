@@ -25,6 +25,8 @@ public final class GameViewModel: ObservableObject {
 
     @Published public var showCheckBanner: Bool = false
     @Published public private(set) var checkBannerText: String = "将军！"
+    @Published public var showCheckmateBanner: Bool = false
+    @Published public private(set) var checkmateSubtitle: String = ""
     @Published public var showSettlementOverlay: Bool = false
     @Published public private(set) var latestMatchRecord: MatchRecord?
 
@@ -39,6 +41,7 @@ public final class GameViewModel: ObservableObject {
     private var hintTask: Task<Void, Never>?
     private var timerTask: Task<Void, Never>?
     private var checkBannerTask: Task<Void, Never>?
+    private var checkmateRevealTask: Task<Void, Never>?
     private var hasRecordedCurrentMatch: Bool = false
 
     public init(
@@ -63,6 +66,7 @@ public final class GameViewModel: ObservableObject {
         hintTask?.cancel()
         timerTask?.cancel()
         checkBannerTask?.cancel()
+        checkmateRevealTask?.cancel()
     }
 
     // MARK: - 计算属性
@@ -249,6 +253,8 @@ public final class GameViewModel: ObservableObject {
         playerElapsedSeconds = 0
         aiElapsedSeconds = 0
         showCheckBanner = false
+        showCheckmateBanner = false
+        checkmateSubtitle = ""
         showSettlementOverlay = false
         latestMatchRecord = nil
         hasRecordedCurrentMatch = false
@@ -378,6 +384,8 @@ public final class GameViewModel: ObservableObject {
 
     private func finishGame(winner: PieceColor?, reason: GameEndReason) {
         timerTask?.cancel()
+        checkBannerTask?.cancel()
+        showCheckBanner = false
         guard !hasRecordedCurrentMatch else { return }
         hasRecordedCurrentMatch = true
 
@@ -400,14 +408,56 @@ public final class GameViewModel: ObservableObject {
         latestMatchRecord = record
 
         let soundEffect: SoundHapticManager.Effect = (playerResult == .win) ? .victory : .defeat
-        SoundHapticManager.shared.play(
-            soundEffect,
-            soundEnabled: ratingStore.soundEnabled,
-            hapticsEnabled: ratingStore.hapticsEnabled
-        )
 
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-            showSettlementOverlay = true
+        // 绝杀 / 困毙：先展示 3 秒居中「绝杀」印章动效，再自动弹出结算浮层
+        if reason == .checkmate || reason == .stalemate {
+            SoundHapticManager.shared.play(
+                .check,
+                soundEnabled: ratingStore.soundEnabled,
+                hapticsEnabled: ratingStore.hapticsEnabled
+            )
+            checkmateSubtitle = {
+                if let winner {
+                    return reason == .stalemate ? "\(winner.displayName)胜 · 困毙" : "\(winner.displayName)绝杀获胜"
+                }
+                return reason.title
+            }()
+
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                showCheckmateBanner = true
+            }
+
+            checkmateRevealTask?.cancel()
+            checkmateRevealTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    self.showCheckmateBanner = false
+                }
+                SoundHapticManager.shared.play(
+                    soundEffect,
+                    soundEnabled: self.ratingStore.soundEnabled,
+                    hapticsEnabled: self.ratingStore.hapticsEnabled
+                )
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                    self.showSettlementOverlay = true
+                }
+            }
+        } else {
+            SoundHapticManager.shared.play(
+                soundEffect,
+                soundEnabled: ratingStore.soundEnabled,
+                hapticsEnabled: ratingStore.hapticsEnabled
+            )
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                showSettlementOverlay = true
+            }
+        }
+    }
+
+    public func dismissSettlementOverlay() {
+        withAnimation(.easeOut(duration: 0.2)) {
+            showSettlementOverlay = false
         }
     }
 
@@ -447,6 +497,7 @@ public final class GameViewModel: ObservableObject {
         hintTask?.cancel()
         timerTask?.cancel()
         checkBannerTask?.cancel()
+        checkmateRevealTask?.cancel()
     }
 
     public static func formatClock(_ seconds: Int) -> String {

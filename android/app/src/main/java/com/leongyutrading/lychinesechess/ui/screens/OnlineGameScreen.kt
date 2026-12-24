@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Home
@@ -57,10 +58,12 @@ import com.leongyutrading.lychinesechess.core.model.PlayerMatchResult
 import com.leongyutrading.lychinesechess.core.model.formatClock
 import com.leongyutrading.lychinesechess.core.service.OnlineConnectionState
 import com.leongyutrading.lychinesechess.ui.components.XiangqiBoardCanvas
+import com.leongyutrading.lychinesechess.ui.theme.CheckmateSealBanner
 import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
 import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.ConnectionStatusBadge
 import com.leongyutrading.lychinesechess.ui.theme.MiniPieceToken
+import com.leongyutrading.lychinesechess.ui.theme.ModalCloseButton
 import com.leongyutrading.lychinesechess.ui.theme.RicePaperBackground
 import com.leongyutrading.lychinesechess.ui.theme.SignatureFooter
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
@@ -220,32 +223,59 @@ fun OnlineGameScreen(
                     }
                 }
 
-                // 底部三按钮：请求悔棋 / 求和 / 认输
+                // 底部三按钮：对局中为 请求悔棋/求和/认输；终局留盘复盘时提供 新局/结算/返回
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    GameToolButton(
-                        label = if (uiState.waitingForUndoReply) "等待回复" else "请求悔棋",
-                        icon = Icons.AutoMirrored.Filled.Undo,
-                        enabled = uiState.canRequestUndo,
-                        onClick = { controller.requestUndo() },
-                        modifier = Modifier.weight(1f)
-                    )
-                    GameToolButton(
-                        label = if (uiState.waitingForDrawReply) "等待回复" else "求和",
-                        icon = Icons.Filled.Handshake,
-                        enabled = uiState.canRequestDraw,
-                        onClick = { controller.requestDraw() },
-                        modifier = Modifier.weight(1f)
-                    )
-                    GameToolButton(
-                        label = "认输",
-                        icon = Icons.Filled.Flag,
-                        enabled = !uiState.status.isFinished,
-                        onClick = { showResignConfirm = true },
-                        modifier = Modifier.weight(1f)
-                    )
+                    if (uiState.status.isFinished) {
+                        GameToolButton(
+                            label = if (uiState.waitingForRematchReply) "等待确认" else "新局",
+                            icon = Icons.Filled.Refresh,
+                            enabled = uiState.opponentOnline && !uiState.waitingForRematchReply,
+                            onClick = { controller.requestRematch() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GameToolButton(
+                            label = "结算",
+                            icon = Icons.Filled.EmojiEvents,
+                            enabled = uiState.settlement != null,
+                            onClick = { controller.reopenSettlement() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GameToolButton(
+                            label = "返回",
+                            icon = Icons.Filled.Home,
+                            enabled = true,
+                            onClick = {
+                                controller.leaveMatchToLobby()
+                                onReturnToLobby()
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        GameToolButton(
+                            label = if (uiState.waitingForUndoReply) "等待回复" else "请求悔棋",
+                            icon = Icons.AutoMirrored.Filled.Undo,
+                            enabled = uiState.canRequestUndo,
+                            onClick = { controller.requestUndo() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GameToolButton(
+                            label = if (uiState.waitingForDrawReply) "等待回复" else "求和",
+                            icon = Icons.Filled.Handshake,
+                            enabled = uiState.canRequestDraw,
+                            onClick = { controller.requestDraw() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        GameToolButton(
+                            label = "认输",
+                            icon = Icons.Filled.Flag,
+                            enabled = !uiState.status.isFinished,
+                            onClick = { showResignConfirm = true },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
@@ -276,6 +306,13 @@ fun OnlineGameScreen(
             }
         }
 
+        // 屏幕正中央醒目「绝杀」印章动效（停留 3 秒后自动弹出结算弹窗）
+        CheckmateSealBanner(
+            visible = uiState.showCheckmateBanner,
+            subtitle = uiState.checkmateSubtitle,
+            modifier = Modifier.align(Alignment.Center)
+        )
+
         // 收到对方悔棋/求和/重开确认弹窗（参考设计稿 9）
         val req = uiState.incomingRequest
         if (req != null) {
@@ -298,9 +335,9 @@ fun OnlineGameScreen(
             )
         }
 
-        // 好友切磋结算弹窗（参考设计稿 10，标注不计入 Elo）
+        // 好友切磋结算弹窗（参考设计稿 10，标注不计入 Elo，右上角 × 关闭后可留盘复盘）
         val summary = uiState.settlement
-        if (summary != null && req == null) {
+        if (uiState.showSettlementModal && summary != null && req == null) {
             OnlineSettlementModal(
                 summary = summary,
                 waitingForRematch = uiState.waitingForRematchReply,
@@ -309,7 +346,8 @@ fun OnlineGameScreen(
                 onReturnLobby = {
                     controller.leaveMatchToLobby()
                     onReturnToLobby()
-                }
+                },
+                onClose = { controller.dismissSettlement() }
             )
         }
     }
@@ -449,7 +487,8 @@ private fun OnlineSettlementModal(
     waitingForRematch: Boolean,
     opponentOnline: Boolean,
     onRematch: () -> Unit,
-    onReturnLobby: () -> Unit
+    onReturnLobby: () -> Unit,
+    onClose: () -> Unit
 ) {
     val (badgeChar, badgeColor) = when (summary.playerResult) {
         PlayerMatchResult.WIN -> "胜" to XiangqiColors.Vermilion
@@ -477,11 +516,19 @@ private fun OnlineSettlementModal(
             cornerRadius = 20.dp,
             modifier = Modifier.widthIn(max = 350.dp).fillMaxWidth()
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.padding(22.dp)
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                ModalCloseButton(
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp)
+                )
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.padding(22.dp)
+                ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -550,6 +597,7 @@ private fun OnlineSettlementModal(
                     Spacer(Modifier.width(6.dp))
                     Text("返回大厅", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = XiangqiColors.InkPrimary)
                 }
+            }
             }
         }
     }

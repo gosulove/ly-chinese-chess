@@ -262,22 +262,21 @@ private struct BambooBoardCanvas: View {
                 )
 
                 // 柔和纵向竹木纹肌理
-                context.saveGState()
-                context.clip(to: innerPath)
+                var clippedContext = context
+                clippedContext.clip(to: innerPath)
                 let stripCount = 18
                 let stripW = size.width / CGFloat(stripCount)
                 for i in 0..<stripCount {
                     let x = CGFloat(i) * stripW
                     let shade = (i % 2 == 0) ? 0.035 : 0.015
                     let stripRect = CGRect(x: x, y: 0, width: stripW, height: size.height)
-                    context.fill(Path(stripRect), with: .color(Color(red: 0.55, green: 0.36, blue: 0.16).opacity(shade)))
+                    clippedContext.fill(Path(stripRect), with: .color(Color(red: 0.55, green: 0.36, blue: 0.16).opacity(shade)))
 
                     var grain = Path()
                     grain.move(to: CGPoint(x: x, y: 0))
                     grain.addLine(to: CGPoint(x: x, y: size.height))
-                    context.stroke(grain, with: .color(Color(red: 0.48, green: 0.30, blue: 0.12).opacity(0.08)), lineWidth: 0.7)
+                    clippedContext.stroke(grain, with: .color(Color(red: 0.48, green: 0.30, blue: 0.12).opacity(0.08)), lineWidth: 0.7)
                 }
-                context.restoreGState()
 
                 let left = metrics.paddingX
                 let right = metrics.paddingX + 8.0 * metrics.cellSize

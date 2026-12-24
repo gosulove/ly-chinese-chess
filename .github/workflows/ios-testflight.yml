@@ -72,7 +72,12 @@ jobs:
           if [ -n "${{ github.event.inputs.build_number }}" ]; then
             BUILD_NUM="${{ github.event.inputs.build_number }}"
           else
-            BUILD_NUM="${{ github.run_number }}"
+            RUN_NUM=${{ github.run_number }}
+            if [ "$RUN_NUM" -le 2 ]; then
+              BUILD_NUM=1
+            else
+              BUILD_NUM=$((RUN_NUM - 1))
+            fi
           fi
           echo "build_number=${BUILD_NUM}" >> "$GITHUB_OUTPUT"
           echo "Using CFBundleVersion (Build #): ${BUILD_NUM}"

@@ -54,7 +54,7 @@ public struct PersistedPlayerProfile: Codable, Equatable, Sendable {
 /// 本地 Elo 水平评估与历史对局存储（UserDefaults JSON 持久化）
 @MainActor
 public final class RatingStore: ObservableObject {
-    public static let defaultStorageKey = "com.leongyutrading.lychinesechess.playerProfile.v1"
+    public nonisolated static let defaultStorageKey = "com.leongyutrading.lychinesechess.playerProfile.v1"
 
     @Published public private(set) var profile: PersistedPlayerProfile
 

@@ -4,10 +4,13 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "android/**"
+      - ".github/workflows/android-build.yml"
   workflow_dispatch:
     inputs:
       build_number:
-        description: "CFBundleVersion (Build Number, defaults to 1 or auto run number)"
+        description: "CFBundleVersion (Build Number, defaults to auto incremented)"
         required: false
         default: ""
 

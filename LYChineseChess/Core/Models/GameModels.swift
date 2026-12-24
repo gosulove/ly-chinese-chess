@@ -87,6 +87,8 @@ public enum GameEndReason: String, Codable, Sendable {
     case sixtyMoveDraw   // 六十回合无吃子判和
     case insufficientMaterialDraw // 双方无攻杀子力判和
     case resignation     // 认输
+    case agreedDraw      // 协议求和（好友切磋）
+    case opponentLeft    // 对手离开房间（好友切磋）
 
     public var title: String {
         switch self {
@@ -96,6 +98,8 @@ public enum GameEndReason: String, Codable, Sendable {
         case .sixtyMoveDraw:           return "自然限着和棋"
         case .insufficientMaterialDraw:return "无子可杀和棋"
         case .resignation:             return "认输"
+        case .agreedDraw:              return "协议求和"
+        case .opponentLeft:            return "对手已离席"
         }
     }
 }

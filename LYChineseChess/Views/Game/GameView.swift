@@ -33,17 +33,14 @@ public struct GameView: View {
 
     public var body: some View {
         ZStack {
-            RicePaperBackground(showBambooAccents: false)
+            RicePaperBackground(showBambooAccents: true)
 
             VStack(spacing: 8) {
                 topNavigationBar
 
-                VStack(spacing: 8) {
-                    difficultyPillBar
-                    compactRatingBanner
-                    playersInfoRow
-                }
-                .padding(.horizontal, 14)
+                // 上方：AI 对手信息卡片
+                aiTopCard
+                    .padding(.horizontal, 14)
 
                 // 居中的标准 9×10 中国象棋竹木棋盘
                 ZStack {
@@ -74,8 +71,9 @@ public struct GameView: View {
                 }
                 .frame(maxHeight: .infinity)
 
-                // 轮次提示与轻量局面评估条
-                VStack(spacing: 6) {
+                // 下方：玩家昵称卡片 + 轮次提示 + 轻量局面评估条 + 工具栏
+                VStack(spacing: 7) {
+                    playerBottomCard
                     turnIndicatorRow
                     evaluationBarRow
                     bottomToolbar
@@ -144,177 +142,169 @@ public struct GameView: View {
         }
     }
 
-    // MARK: - 顶部导航栏
+    // MARK: - 顶部导航栏（返回 + 人机对战·难度 + 局面评估胶囊与音效）
 
     private var topNavigationBar: some View {
-        HStack {
-            Button(action: onDismissToHome) {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                    Text("首页")
-                        .font(.system(size: 15, weight: .medium))
+        HStack(spacing: 8) {
+            CircleBackButton(action: onDismissToHome)
+
+            Spacer()
+
+            Menu {
+                ForEach(AIDifficulty.allCases) { diff in
+                    Button {
+                        guard diff != viewModel.difficulty else { return }
+                        if viewModel.hasPlayerMadeMove && !viewModel.status.isFinished {
+                            pendingDifficultySwitch = diff
+                        } else {
+                            viewModel.startNewGame(difficulty: diff)
+                        }
+                    } label: {
+                        if diff == viewModel.difficulty {
+                            Label("\(diff.title)（当前）", systemImage: "checkmark")
+                        } else {
+                            Text("\(diff.title) · \(diff.subtitle)")
+                        }
+                    }
                 }
-                .foregroundStyle(XiangqiTheme.inkSecondary)
-                .padding(.vertical, 6)
-                .padding(.trailing, 8)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("人机对战 · \(viewModel.difficulty.title)")
+                        .font(XiangqiTheme.displayTitleFont(size: 18))
+                        .foregroundStyle(XiangqiTheme.inkPrimary)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(XiangqiTheme.inkSecondary)
+                }
             }
 
             Spacer()
 
-            Text("中国象棋 · 人机对战")
-                .font(XiangqiTheme.displayTitleFont(size: 18))
-                .foregroundStyle(XiangqiTheme.inkPrimary)
+            HStack(spacing: 6) {
+                Text("局面 \(viewModel.formattedEvaluationText)")
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(XiangqiTheme.boardLineColor)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(XiangqiTheme.parchmentTint)
+                            .overlay(Capsule().stroke(XiangqiTheme.cardSelectedBorder.opacity(0.6), lineWidth: 1))
+                    )
 
-            Spacer()
-
-            Button(action: { viewModel.toggleSound() }) {
-                Image(systemName: ratingStore.soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(ratingStore.soundEnabled ? XiangqiTheme.goldAccent : XiangqiTheme.inkTertiary)
-                    .frame(width: 48, alignment: .trailing)
-                    .padding(.vertical, 6)
+                Button(action: { viewModel.toggleSound() }) {
+                    Image(systemName: ratingStore.soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(ratingStore.soundEnabled ? XiangqiTheme.goldAccent : XiangqiTheme.inkTertiary)
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel(ratingStore.soundEnabled ? "关闭音效" : "开启音效")
             }
-            .accessibilityLabel(ratingStore.soundEnabled ? "关闭音效" : "开启音效")
         }
         .padding(.horizontal, 14)
         .padding(.top, 4)
     }
 
-    // MARK: - 顶部难度分段标签
+    // MARK: - 上方 AI 对手信息卡片
 
-    private var difficultyPillBar: some View {
-        HStack(spacing: 4) {
-            ForEach(AIDifficulty.allCases) { diff in
-                let isSelected = (viewModel.difficulty == diff)
-                Button {
-                    guard diff != viewModel.difficulty else { return }
-                    if viewModel.hasPlayerMadeMove && !viewModel.status.isFinished {
-                        pendingDifficultySwitch = diff
-                    } else {
-                        viewModel.startNewGame(difficulty: diff)
-                    }
-                } label: {
-                    Text(isSelected ? "\(diff.title) (当前)" : diff.title)
-                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? XiangqiTheme.inkPrimary : XiangqiTheme.inkSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? XiangqiTheme.cardSelectedBorder.opacity(0.32) : Color.clear)
-                        )
+    private var aiTopCard: some View {
+        let isAITurn = !viewModel.status.isFinished && viewModel.board.sideToMove == viewModel.aiSide
+        return HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(XiangqiTheme.parchmentTint)
+                    .overlay(Circle().stroke(isAITurn ? XiangqiTheme.cardSelectedBorder : XiangqiTheme.cardBorder, lineWidth: isAITurn ? 1.5 : 1))
+                    .frame(width: 38, height: 38)
+                if viewModel.isAIThinking {
+                    ProgressView()
+                        .scaleEffect(0.76)
+                        .tint(XiangqiTheme.vermilion)
+                } else {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(XiangqiTheme.boardLineColor)
                 }
-                .buttonStyle(.plain)
             }
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text("AI ·")
+                        .foregroundStyle(XiangqiTheme.inkPrimary)
+                    Text(viewModel.aiSide.displayName)
+                        .foregroundStyle(viewModel.aiSide == .red ? XiangqiTheme.vermilion : XiangqiTheme.blackPieceText)
+                }
+                .font(.system(size: 15, weight: .bold))
+
+                Text("\(viewModel.difficulty.title) AI · \(viewModel.aiStatusLine)")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(viewModel.isAIThinking ? XiangqiTheme.vermilion : XiangqiTheme.inkSecondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            Text(GameViewModel.formatClock(viewModel.aiElapsedSeconds))
+                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .foregroundStyle(XiangqiTheme.inkPrimary)
         }
-        .padding(3)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
         .background(
-            Capsule()
-                .fill(XiangqiTheme.parchmentTint)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(XiangqiTheme.cardBackground)
                 .overlay(
-                    Capsule().stroke(XiangqiTheme.cardBorder, lineWidth: 0.8)
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .stroke(isAITurn ? XiangqiTheme.cardSelectedBorder : XiangqiTheme.cardBorder, lineWidth: isAITurn ? 1.5 : 1)
                 )
         )
     }
 
-    // MARK: - 精简水平评估条
+    // MARK: - 下方玩家信息卡片（展示永久昵称、执子与 Elo）
 
-    private var compactRatingBanner: some View {
-        Button(action: onOpenStats) {
-            HStack(spacing: 8) {
-                VStack(spacing: 2) {
-                    Text("水平评估：\(ratingStore.rankTier.title) (Elo \(ratingStore.currentElo))")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(XiangqiTheme.inkPrimary)
-                    Text("胜率 \(ratingStore.overallWinRateText) · 对局 \(ratingStore.totalGames)场")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(XiangqiTheme.inkSecondary)
-                }
-                .frame(maxWidth: .infinity)
+    private var playerBottomCard: some View {
+        let isPlayerTurn = !viewModel.status.isFinished && viewModel.board.sideToMove == viewModel.playerSide
+        return HStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .fill(XiangqiTheme.parchmentTint)
+                    .overlay(Circle().stroke(isPlayerTurn ? XiangqiTheme.cardSelectedBorder : XiangqiTheme.cardBorder, lineWidth: isPlayerTurn ? 1.5 : 1))
+                    .frame(width: 38, height: 38)
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(viewModel.playerSide == .red ? XiangqiTheme.vermilion : XiangqiTheme.boardLineColor)
             }
-            .padding(.vertical, 7)
-            .padding(.horizontal, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(XiangqiTheme.cardBackground)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(XiangqiTheme.cardBorder, lineWidth: 1)
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-    }
 
-    // MARK: - AI 与玩家精简对局信息栏
-
-    private var playersInfoRow: some View {
-        HStack(spacing: 8) {
-            // 左侧：AI 信息与搜索状态
-            HStack(spacing: 8) {
-                ZStack {
-                    Circle()
-                        .fill(XiangqiTheme.parchmentTint)
-                        .overlay(Circle().stroke(XiangqiTheme.cardBorder, lineWidth: 1))
-                        .frame(width: 34, height: 34)
-                    if viewModel.isAIThinking {
-                        ProgressView()
-                            .scaleEffect(0.72)
-                            .tint(XiangqiTheme.vermilion)
-                    } else {
-                        Image(systemName: "cpu")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(XiangqiTheme.boardLineColor)
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.difficulty.aiDisplayName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(XiangqiTheme.inkPrimary)
-                        .lineLimit(1)
-                    Text(viewModel.aiStatusLine)
-                        .font(.system(size: 11))
-                        .foregroundStyle(viewModel.isAIThinking ? XiangqiTheme.vermilion : XiangqiTheme.inkSecondary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // 中间：总计时胶囊
-            Text(viewModel.formattedTotalTime)
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundStyle(XiangqiTheme.inkPrimary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(XiangqiTheme.parchmentTint)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(XiangqiTheme.cardBorder, lineWidth: 0.9)
-                        )
-                )
-
-            // 右侧：玩家执子与 Elo
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    Text("我方 ·")
+                    Text(ratingStore.displayNickname)
                         .foregroundStyle(XiangqiTheme.inkPrimary)
-                    Text(viewModel.playerSide.displayName)
+                        .lineLimit(1)
+                    Text("· \(viewModel.playerSide.displayName)")
                         .foregroundStyle(viewModel.playerSide == .red ? XiangqiTheme.vermilion : XiangqiTheme.blackPieceText)
                 }
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
+                .font(.system(size: 15, weight: .bold))
 
-                Text("用时 \(viewModel.formattedPlayerTime) · Elo \(ratingStore.currentElo)")
-                    .font(.system(size: 11))
+                Text("我方执\(viewModel.playerSide.shortName) · Elo \(ratingStore.currentElo)")
+                    .font(.system(size: 11.5))
                     .foregroundStyle(XiangqiTheme.inkSecondary)
-                    .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+
+            Spacer()
+
+            Text(viewModel.formattedPlayerTime)
+                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .foregroundStyle(XiangqiTheme.inkPrimary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(XiangqiTheme.cardBackground)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .stroke(isPlayerTurn ? XiangqiTheme.cardSelectedBorder : XiangqiTheme.cardBorder, lineWidth: isPlayerTurn ? 1.5 : 1)
+                )
+        )
     }
 
     // MARK: - 轮次与局面评估条

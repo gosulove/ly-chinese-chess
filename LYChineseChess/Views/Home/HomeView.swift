@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// 核心页面 1：首页（当前水平概览、难度选择与执子先手选择）
+/// 页面 3：人机对战配置页（难度选择与执子先手选择）
 public struct HomeView: View {
     @ObservedObject var ratingStore: RatingStore
     @Binding var selectedDifficulty: AIDifficulty
     @Binding var selectedSide: PieceColor
 
+    let onBack: () -> Void
     let onOpenStats: () -> Void
     let onStartGame: () -> Void
 
@@ -27,7 +28,7 @@ public struct HomeView: View {
                         startButtonSection
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 14)
+                    .padding(.top, 10)
                     .padding(.bottom, 12)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
@@ -36,28 +37,36 @@ public struct HomeView: View {
                 SignatureFooterView()
             }
         }
+        .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    // MARK: - 顶部标题与朱红印章
+    // MARK: - 顶部返回、标题与朱红印章
 
     private var headerSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
-                Text("中国象棋")
-                    .font(XiangqiTheme.displayTitleFont(size: 34))
-                    .foregroundStyle(XiangqiTheme.inkPrimary)
-                    .tracking(2)
+        HStack(alignment: .top, spacing: 12) {
+            CircleBackButton(action: onBack)
+                .padding(.top, 4)
 
-                XiangqiRedSeal()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 10) {
+                    Text("中国象棋")
+                        .font(XiangqiTheme.displayTitleFont(size: 30))
+                        .foregroundStyle(XiangqiTheme.inkPrimary)
+                        .tracking(2)
+
+                    XiangqiRedSeal()
+                }
+
+                Text("人机对战 · 水平测试")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(XiangqiTheme.inkSecondary)
+                    .tracking(1)
             }
 
-            Text("人机对战 · 水平测试")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(XiangqiTheme.inkSecondary)
-                .tracking(1)
+            Spacer()
         }
-        .padding(.top, 4)
+        .padding(.top, 2)
     }
 
     // MARK: - 当前水平卡片（点击进入「水平评估与战绩」）

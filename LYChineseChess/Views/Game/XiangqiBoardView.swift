@@ -1,8 +1,41 @@
 import SwiftUI
 
-/// 9×10 标准浅色竹木纹中国象棋棋盘视图（支持点选与防误触拖拽走子）
+/// 9×10 标准浅色竹木纹中国象棋棋盘视图（人机模式便捷封装）
 public struct XiangqiBoardView: View {
     @ObservedObject var viewModel: GameViewModel
+
+    public init(viewModel: GameViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        XiangqiInteractiveBoard(
+            board: viewModel.board,
+            playerSide: viewModel.playerSide,
+            selectedPosition: viewModel.selectedPosition,
+            legalTargets: viewModel.legalTargets,
+            lastMove: viewModel.lastMove,
+            hintMove: viewModel.hintMove,
+            isInteractive: viewModel.isPlayersTurn,
+            onTap: { viewModel.handleTap(at: $0) },
+            onSelect: { viewModel.selectPiece(at: $0) },
+            onDragMove: { from, to in _ = viewModel.attemptDragMove(from: from, to: to) }
+        )
+    }
+}
+
+/// 9×10 标准浅色竹木纹中国象棋通用交互棋盘（供人机对战与好友切磋共用，支持点选与防误触拖拽走子）
+public struct XiangqiInteractiveBoard: View {
+    public let board: XiangqiBoard
+    public let playerSide: PieceColor
+    public let selectedPosition: BoardPosition?
+    public let legalTargets: Set<BoardPosition>
+    public let lastMove: ChessMove?
+    public let hintMove: ChessMove?
+    public let isInteractive: Bool
+    public let onTap: (BoardPosition) -> Void
+    public let onSelect: (BoardPosition) -> Void
+    public let onDragMove: (BoardPosition, BoardPosition) -> Void
 
     @State private var dragOriginPos: BoardPosition?
     @State private var activeDragPos: BoardPosition?
@@ -12,48 +45,69 @@ public struct XiangqiBoardView: View {
     /// 防误触位移阈值：移动超过 10pt 才进入拖拽状态，避免轻点选子时抖动误走
     private let dragThreshold: CGFloat = 10.0
 
-    public init(viewModel: GameViewModel) {
-        self.viewModel = viewModel
+    public init(
+        board: XiangqiBoard,
+        playerSide: PieceColor,
+        selectedPosition: BoardPosition?,
+        legalTargets: Set<BoardPosition>,
+        lastMove: ChessMove?,
+        hintMove: ChessMove? = nil,
+        isInteractive: Bool,
+        onTap: @escaping (BoardPosition) -> Void,
+        onSelect: @escaping (BoardPosition) -> Void,
+        onDragMove: @escaping (BoardPosition, BoardPosition) -> Void
+    ) {
+        self.board = board
+        self.playerSide = playerSide
+        self.selectedPosition = selectedPosition
+        self.legalTargets = legalTargets
+        self.lastMove = lastMove
+        self.hintMove = hintMove
+        self.isInteractive = isInteractive
+        self.onTap = onTap
+        self.onSelect = onSelect
+        self.onDragMove = onDragMove
     }
 
     public var body: some View {
         GeometryReader { geo in
             let metrics = BoardMetrics(containerSize: geo.size)
+            let flipped = (playerSide == .black)
 
             ZStack {
                 // 1. 浅色竹木棋盘底板与标准 9×10 网格
-                BambooBoardCanvas(metrics: metrics, flipped: viewModel.playerSide == .black)
+                BambooBoardCanvas(metrics: metrics, flipped: flipped)
 
                 // 2. 上一手起止标记框
-                if let last = viewModel.lastMove {
+                if let last = lastMove {
                     LastMoveCornerBrackets(
-                        center: metrics.point(for: last.from, flipped: viewModel.playerSide == .black),
+                        center: metrics.point(for: last.from, flipped: flipped),
                         size: metrics.pieceDiameter * 0.96,
                         color: XiangqiTheme.goldAccent
                     )
                     LastMoveCornerBrackets(
-                        center: metrics.point(for: last.to, flipped: viewModel.playerSide == .black),
+                        center: metrics.point(for: last.to, flipped: flipped),
                         size: metrics.pieceDiameter * 0.96,
                         color: XiangqiTheme.vermilion.opacity(0.85)
                     )
                 }
 
-                // 3. 提示走法高亮（起点与终点柔光圈）
-                if let hint = viewModel.hintMove {
+                // 3. 提示走法高亮（仅人机模式提示时显示）
+                if let hint = hintMove {
                     HintHighlightLayer(
-                        fromPoint: metrics.point(for: hint.from, flipped: viewModel.playerSide == .black),
-                        toPoint: metrics.point(for: hint.to, flipped: viewModel.playerSide == .black),
+                        fromPoint: metrics.point(for: hint.from, flipped: flipped),
+                        toPoint: metrics.point(for: hint.to, flipped: flipped),
                         pieceDiameter: metrics.pieceDiameter
                     )
                 }
 
                 // 4. 静态棋子层
                 ForEach(0..<BoardPosition.totalSquares, id: \.self) { idx in
-                    if let piece = viewModel.board.squares[idx] {
+                    if let piece = board.squares[idx] {
                         let pos = BoardPosition(index: idx)
                         let isDraggingThis = (activeDragPos == pos)
-                        let isSelected = (viewModel.selectedPosition == pos)
-                        let point = metrics.point(for: pos, flipped: viewModel.playerSide == .black)
+                        let isSelected = (selectedPosition == pos)
+                        let point = metrics.point(for: pos, flipped: flipped)
 
                         XiangqiPieceView(
                             piece: piece,
@@ -68,9 +122,9 @@ public struct XiangqiBoardView: View {
                 }
 
                 // 5. 合法落点提示（空位半透明圆点 + 可吃子光环）
-                ForEach(Array(viewModel.legalTargets), id: \.self) { target in
-                    let point = metrics.point(for: target, flipped: viewModel.playerSide == .black)
-                    let isCapture = (viewModel.board.piece(at: target) != nil)
+                ForEach(Array(legalTargets), id: \.self) { target in
+                    let point = metrics.point(for: target, flipped: flipped)
+                    let isCapture = (board.piece(at: target) != nil)
                     let isHovered = (dragHoverTarget == target)
 
                     LegalTargetIndicator(
@@ -82,7 +136,7 @@ public struct XiangqiBoardView: View {
                 }
 
                 // 6. 正在拖拽中的浮起棋子（略微上移避免手指遮挡视野）
-                if let dragPos = activeDragPos, let piece = viewModel.board.piece(at: dragPos) {
+                if let dragPos = activeDragPos, let piece = board.piece(at: dragPos) {
                     XiangqiPieceView(
                         piece: piece,
                         diameter: metrics.pieceDiameter,
@@ -118,8 +172,8 @@ public struct XiangqiBoardView: View {
     }
 
     private func handleGestureChanged(value: DragGesture.Value, metrics: BoardMetrics, containerSize: CGSize) {
-        guard viewModel.isPlayersTurn else { return }
-        let flipped = (viewModel.playerSide == .black)
+        guard isInteractive else { return }
+        let flipped = (playerSide == .black)
         let startBoardPt = localPointInBoard(from: value.startLocation, metrics: metrics, containerSize: containerSize)
         let currentBoardPt = localPointInBoard(from: value.location, metrics: metrics, containerSize: containerSize)
 
@@ -130,21 +184,20 @@ public struct XiangqiBoardView: View {
         let distance = hypot(value.translation.width, value.translation.height)
         if activeDragPos == nil && distance > dragThreshold {
             if let origin = dragOriginPos,
-               let piece = viewModel.board.piece(at: origin),
-               piece.color == viewModel.playerSide {
+               let piece = board.piece(at: origin),
+               piece.color == playerSide {
                 activeDragPos = origin
-                if viewModel.selectedPosition != origin {
-                    viewModel.selectPiece(at: origin)
+                if selectedPosition != origin {
+                    onSelect(origin)
                 }
             }
         }
 
         if activeDragPos != nil {
             dragCurrentPoint = currentBoardPt
-            // 预览落点采用与棋子视觉中心一致的轻微上偏移，手感更跟手
             let aimPoint = CGPoint(x: currentBoardPt.x, y: currentBoardPt.y - metrics.cellSize * 0.18)
             if let nearest = metrics.nearestPosition(to: aimPoint, flipped: flipped, maxDistanceFactor: 0.55),
-               viewModel.legalTargets.contains(nearest) {
+               legalTargets.contains(nearest) {
                 dragHoverTarget = nearest
             } else {
                 dragHoverTarget = nil
@@ -153,19 +206,18 @@ public struct XiangqiBoardView: View {
     }
 
     private func handleGestureEnded(value: DragGesture.Value, metrics: BoardMetrics, containerSize: CGSize) {
-        let flipped = (viewModel.playerSide == .black)
+        let flipped = (playerSide == .black)
         let endBoardPt = localPointInBoard(from: value.location, metrics: metrics, containerSize: containerSize)
 
         if let fromPos = activeDragPos {
             let aimPoint = CGPoint(x: endBoardPt.x, y: endBoardPt.y - metrics.cellSize * 0.18)
             if let dropPos = dragHoverTarget ?? metrics.nearestPosition(to: aimPoint, flipped: flipped, maxDistanceFactor: 0.55),
-               viewModel.legalTargets.contains(dropPos) {
-                viewModel.attemptDragMove(from: fromPos, to: dropPos)
+               legalTargets.contains(dropPos) {
+                onDragMove(fromPos, dropPos)
             }
-        } else {
-            // 位移未超阈值，按标准点击选子/落子处理
+        } else if isInteractive {
             if let tappedPos = metrics.nearestPosition(to: endBoardPt, flipped: flipped, maxDistanceFactor: 0.48) {
-                viewModel.handleTap(at: tappedPos)
+                onTap(tappedPos)
             }
         }
 

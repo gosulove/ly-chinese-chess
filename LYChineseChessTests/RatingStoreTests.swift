@@ -56,4 +56,22 @@ final class RatingStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.stats(for: .hard).wins, 1)
         XCTAssertEqual(reloaded.stats(for: .hard).losses, 1)
     }
+
+    func testNicknameValidationAndPersistence() {
+        let suiteName = "com.leongyutrading.lychinesechess.tests.nick.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = RatingStore(defaults: defaults, storageKey: "test_profile", nicknameKey: "test_nick")
+        XCTAssertFalse(store.hasConfiguredNickname)
+        XCTAssertFalse(store.saveInitialNickname("   "))
+        XCTAssertFalse(store.saveInitialNickname("九个字的超级长昵称"))
+        XCTAssertTrue(store.saveInitialNickname("冬天梁"))
+        XCTAssertTrue(store.hasConfiguredNickname)
+        XCTAssertEqual(store.playerNickname, "冬天梁")
+
+        let reloaded = RatingStore(defaults: defaults, storageKey: "test_profile", nicknameKey: "test_nick")
+        XCTAssertTrue(reloaded.hasConfiguredNickname)
+        XCTAssertEqual(reloaded.playerNickname, "冬天梁")
+    }
 }

@@ -12,6 +12,15 @@ build/
 # Generated Xcode project (regenerated from project.yml via xcodegen)
 LYChineseChess.xcodeproj/
 
+# Android & Gradle
+android/.gradle/
+android/.idea/
+android/local.properties
+android/build/
+android/app/build/
+android/dist/
+*.iml
+
 # Secrets & keys
 *.p8
 *.p12

@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.LYChineseChess" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/rice_paper_bg</item>
+        <item name="android:statusBarColor">@color/rice_paper_bg</item>
+        <item name="android:navigationBarColor">@color/rice_paper_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <color name="rice_paper_bg">#FAF5EA</color>
+</resources>

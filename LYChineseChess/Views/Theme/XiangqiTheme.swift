@@ -3,11 +3,12 @@ import UIKit
 
 /// 全浅色暖宣纸竹木视觉主题（严格浅色，禁止任何深色/黑色主题）
 public enum XiangqiTheme {
-    // MARK: - 宣纸与卡片底色
-    public static let paperBackground = Color(red: 0.976, green: 0.957, blue: 0.918)        // #F9F4EA
-    public static let paperBackgroundWarm = Color(red: 0.961, green: 0.933, blue: 0.878)    // #F5EEE0
-    public static let cardBackground = Color(red: 0.992, green: 0.984, blue: 0.965)         // #FDFBF6
+    // MARK: - 宣纸与卡片底色（严格暖宣纸 #FAF5EA）
+    public static let paperBackground = Color(red: 0.980, green: 0.961, blue: 0.918)        // #FAF5EA
+    public static let paperBackgroundWarm = Color(red: 0.965, green: 0.937, blue: 0.882)    // #F6EFE1
+    public static let cardBackground = Color(red: 0.996, green: 0.988, blue: 0.969)         // #FEFBF7
     public static let cardSelectedFill = Color(red: 0.984, green: 0.945, blue: 0.867)       // #FBF1DD
+    public static let cardBlushFill = Color(red: 0.992, green: 0.953, blue: 0.937)          // #FDF3EF
     public static let parchmentTint = Color(red: 0.969, green: 0.937, blue: 0.867)          // #F7EFDD
 
     // MARK: - 边框与木纹色调
@@ -245,5 +246,121 @@ public struct SignatureFooterView: View {
             .tracking(0.3)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
+    }
+}
+
+/// 暖宣纸圆形返回按钮（与参考设计稿一致）
+public struct CircleBackButton: View {
+    let action: () -> Void
+
+    public init(action: @escaping () -> Void) {
+        self.action = action
+    }
+
+    public var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(XiangqiTheme.cardBackground)
+                    .overlay(
+                        Circle().stroke(XiangqiTheme.cardBorder, lineWidth: 1)
+                    )
+                    .shadow(color: Color(red: 0.42, green: 0.30, blue: 0.14).opacity(0.08), radius: 4, x: 0, y: 2)
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(XiangqiTheme.inkSecondary)
+            }
+            .frame(width: 36, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("返回")
+    }
+}
+
+/// 联机状态胶囊徽章（绿点「已连接」/「在线」，支持点击重连）
+public struct ConnectionStatusBadge: View {
+    let state: OnlineConnectionState
+    var connectedLabel: String = "已连接"
+    var onTap: (() -> Void)? = nil
+
+    private var dotColor: Color {
+        switch state {
+        case .connected:    return XiangqiTheme.jadeGreen
+        case .connecting:   return XiangqiTheme.goldAccent
+        case .disconnected: return XiangqiTheme.vermilion
+        }
+    }
+
+    private var fillColor: Color {
+        switch state {
+        case .connected:    return XiangqiTheme.jadeBadgeFill
+        case .connecting:   return XiangqiTheme.parchmentTint
+        case .disconnected: return XiangqiTheme.lossBadgeFill
+        }
+    }
+
+    private var textLabel: String {
+        switch state {
+        case .connected:    return connectedLabel
+        case .connecting:   return "连接中"
+        case .disconnected: return "未连接"
+        }
+    }
+
+    public var body: some View {
+        Button {
+            onTap?()
+        } label: {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 7, height: 7)
+                Text(textLabel)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(dotColor)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule()
+                    .fill(fillColor)
+                    .overlay(Capsule().stroke(dotColor.opacity(0.3), lineWidth: 1))
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(onTap == nil)
+    }
+}
+
+/// 中式回纹边角双框卡片装饰背景
+public struct ChineseFramedCardBackground: View {
+    public var fillColor: Color = XiangqiTheme.cardBackground
+    public var borderColor: Color = XiangqiTheme.cardSelectedBorder
+    public var cornerRadius: CGFloat = 16
+
+    public init(
+        fillColor: Color = XiangqiTheme.cardBackground,
+        borderColor: Color = XiangqiTheme.cardSelectedBorder,
+        cornerRadius: CGFloat = 16
+    ) {
+        self.fillColor = fillColor
+        self.borderColor = borderColor
+        self.cornerRadius = cornerRadius
+    }
+
+    public var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(fillColor)
+                .overlay(
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .stroke(borderColor, lineWidth: 1.6)
+                )
+                .shadow(color: Color(red: 0.42, green: 0.30, blue: 0.14).opacity(0.10), radius: 10, x: 0, y: 4)
+
+            RoundedRectangle(cornerRadius: max(8, cornerRadius - 4), style: .continuous)
+                .stroke(borderColor.opacity(0.32), lineWidth: 0.9)
+                .padding(5)
+        }
     }
 }

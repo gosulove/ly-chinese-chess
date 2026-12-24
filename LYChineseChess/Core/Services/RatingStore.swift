@@ -51,28 +51,53 @@ public struct PersistedPlayerProfile: Codable, Equatable, Sendable {
     }
 }
 
-/// 本地 Elo 水平评估与历史对局存储（UserDefaults JSON 持久化）
+/// 本地 Elo 水平评估、玩家昵称与历史对局存储（UserDefaults JSON 持久化）
 @MainActor
 public final class RatingStore: ObservableObject {
     public nonisolated static let defaultStorageKey = "com.leongyutrading.lychinesechess.playerProfile.v1"
+    public nonisolated static let nicknameStorageKey = "com.leongyutrading.lychinesechess.playerNickname.v1"
 
     @Published public private(set) var profile: PersistedPlayerProfile
+    @Published public private(set) var playerNickname: String
 
     private let defaults: UserDefaults
     private let storageKey: String
+    private let nicknameKey: String
 
     public init(
         defaults: UserDefaults = .standard,
-        storageKey: String = RatingStore.defaultStorageKey
+        storageKey: String = RatingStore.defaultStorageKey,
+        nicknameKey: String = RatingStore.nicknameStorageKey
     ) {
         self.defaults = defaults
         self.storageKey = storageKey
+        self.nicknameKey = nicknameKey
         if let data = defaults.data(forKey: storageKey),
            let decoded = try? JSONDecoder().decode(PersistedPlayerProfile.self, from: data) {
             self.profile = decoded
         } else {
             self.profile = PersistedPlayerProfile()
         }
+        let savedName = defaults.string(forKey: nicknameKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.playerNickname = String(savedName.prefix(8))
+    }
+
+    public var hasConfiguredNickname: Bool {
+        !playerNickname.isEmpty
+    }
+
+    public var displayNickname: String {
+        playerNickname.isEmpty ? "棋友" : playerNickname
+    }
+
+    /// 首次启动永久保存 1~8 位玩家昵称
+    @discardableResult
+    public func saveInitialNickname(_ rawName: String) -> Bool {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 8 else { return false }
+        playerNickname = trimmed
+        defaults.set(trimmed, forKey: nicknameKey)
+        return true
     }
 
     // MARK: - 实时指标

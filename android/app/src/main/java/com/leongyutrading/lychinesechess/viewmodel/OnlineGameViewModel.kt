@@ -1,0 +1,574 @@
+package com.leongyutrading.lychinesechess.viewmodel
+
+import com.leongyutrading.lychinesechess.core.engine.XiangqiBoard
+import com.leongyutrading.lychinesechess.core.engine.XiangqiRules
+import com.leongyutrading.lychinesechess.core.model.BoardPos
+import com.leongyutrading.lychinesechess.core.model.ChessMove
+import com.leongyutrading.lychinesechess.core.model.GameEndReason
+import com.leongyutrading.lychinesechess.core.model.GameStatus
+import com.leongyutrading.lychinesechess.core.model.Piece
+import com.leongyutrading.lychinesechess.core.model.PieceColor
+import com.leongyutrading.lychinesechess.core.model.PlayerMatchResult
+import com.leongyutrading.lychinesechess.core.service.OnlineChessClient
+import com.leongyutrading.lychinesechess.core.service.OnlineConnectionState
+import com.leongyutrading.lychinesechess.core.service.OnlineServerEvent
+import com.leongyutrading.lychinesechess.core.service.RatingStore
+import com.leongyutrading.lychinesechess.core.service.SoundHapticManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+enum class OnlineIncomingRequest {
+    UNDO, DRAW, REMATCH
+}
+
+data class OnlineSettlementSummary(
+    val roomCode: String,
+    val winner: PieceColor?,
+    val mySide: PieceColor,
+    val redName: String,
+    val blackName: String,
+    val reason: GameEndReason,
+    val totalRounds: Int,
+    val durationSeconds: Int
+) {
+    val playerResult: PlayerMatchResult
+        get() = when {
+            winner == null -> PlayerMatchResult.DRAW
+            winner == mySide -> PlayerMatchResult.WIN
+            else -> PlayerMatchResult.LOSS
+        }
+}
+
+data class OnlineGameUiState(
+    val connectionState: OnlineConnectionState = OnlineConnectionState.DISCONNECTED,
+    val roomCode: String = "",
+    val isWaitingForOpponent: Boolean = false,
+    val isInActiveMatch: Boolean = false,
+    val opponentOnline: Boolean = false,
+    val mySide: PieceColor = PieceColor.RED,
+    val redName: String = "红方",
+    val blackName: String = "黑方",
+    val squares: List<Piece?> = XiangqiBoard().squares.toList(),
+    val sideToMove: PieceColor = PieceColor.RED,
+    val status: GameStatus = GameStatus.Playing,
+    val selectedPos: BoardPos? = null,
+    val legalTargets: Set<BoardPos> = emptySet(),
+    val lastMove: ChessMove? = null,
+    val plyCount: Int = 0,
+    val totalElapsedSeconds: Int = 0,
+    val myElapsedSeconds: Int = 0,
+    val opponentElapsedSeconds: Int = 0,
+    val incomingRequest: OnlineIncomingRequest? = null,
+    val settlement: OnlineSettlementSummary? = null,
+    val showCheckBanner: Boolean = false,
+    val toastMessage: String? = null,
+    val lobbyErrorMessage: String? = null,
+    val waitingForUndoReply: Boolean = false,
+    val waitingForDrawReply: Boolean = false,
+    val waitingForRematchReply: Boolean = false,
+    val isSubmittingRoomAction: Boolean = false
+) {
+    val opponentSide: PieceColor get() = mySide.opposite
+    val myDisplayName: String get() = if (mySide == PieceColor.RED) redName else blackName
+    val opponentDisplayName: String get() = if (mySide == PieceColor.RED) blackName else redName
+    val isMyTurn: Boolean
+        get() = !status.isFinished && sideToMove == mySide && opponentOnline &&
+            connectionState == OnlineConnectionState.CONNECTED
+    val canRequestUndo: Boolean
+        get() = !status.isFinished && opponentOnline && !waitingForUndoReply &&
+            (if (sideToMove == mySide) plyCount >= 2 else plyCount >= 1)
+    val canRequestDraw: Boolean get() = !status.isFinished && opponentOnline && !waitingForDrawReply
+    val turnStatusText: String
+        get() = when (val st = status) {
+            is GameStatus.Finished -> if (st.winner != null) "${st.winner.displayName}获胜（${st.reason.title}）" else st.reason.title
+            is GameStatus.Check -> "${st.side.displayName}被将军，请应将"
+            GameStatus.Playing -> if (!opponentOnline) "对方已离开房间" else "轮到${sideToMove.displayName}走子"
+        }
+}
+
+class OnlineGameController(
+    private val ratingStore: RatingStore,
+    private val soundHaptic: SoundHapticManager
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val client = OnlineChessClient { event -> handleEvent(event) }
+
+    private var board = XiangqiBoard()
+    private var isHostCreator = true
+    private var pendingUndoRequesterSide: PieceColor? = null
+    private var timerJob: Job? = null
+    private var checkBannerJob: Job? = null
+    private var toastJob: Job? = null
+
+    var onNavigateToWaitingRoom: (() -> Unit)? = null
+    var onNavigateToOnlineGame: (() -> Unit)? = null
+
+    private val _uiState = MutableStateFlow(OnlineGameUiState())
+    val uiState: StateFlow<OnlineGameUiState> = _uiState.asStateFlow()
+
+    fun ensureConnected() {
+        if (_uiState.value.connectionState != OnlineConnectionState.DISCONNECTED) return
+        _uiState.value = _uiState.value.copy(
+            connectionState = OnlineConnectionState.CONNECTING,
+            lobbyErrorMessage = null
+        )
+        client.connect()
+    }
+
+    fun reconnect() {
+        client.disconnect()
+        _uiState.value = _uiState.value.copy(
+            connectionState = OnlineConnectionState.CONNECTING,
+            lobbyErrorMessage = null
+        )
+        client.connect()
+    }
+
+    fun createRoom() {
+        val state = _uiState.value
+        if (state.connectionState != OnlineConnectionState.CONNECTED) {
+            ensureConnected()
+            _uiState.value = _uiState.value.copy(lobbyErrorMessage = "正在连接对战服务，请稍候重试")
+            return
+        }
+        val nick = ratingStore.state.value.displayNickname
+        isHostCreator = true
+        _uiState.value = state.copy(
+            lobbyErrorMessage = null,
+            mySide = PieceColor.RED,
+            redName = nick,
+            blackName = "好友",
+            isSubmittingRoomAction = true
+        )
+        client.createRoom(nick)
+    }
+
+    fun joinRoom(code: String) {
+        val cleaned = code.trim()
+        if (cleaned.length != 4 || !cleaned.all { it.isDigit() }) {
+            _uiState.value = _uiState.value.copy(lobbyErrorMessage = "请输入 4 位数字房间号")
+            return
+        }
+        val state = _uiState.value
+        if (state.connectionState != OnlineConnectionState.CONNECTED) {
+            ensureConnected()
+            _uiState.value = _uiState.value.copy(lobbyErrorMessage = "正在连接对战服务，请稍候重试")
+            return
+        }
+        val nick = ratingStore.state.value.displayNickname
+        isHostCreator = false
+        _uiState.value = state.copy(
+            lobbyErrorMessage = null,
+            mySide = PieceColor.BLACK,
+            roomCode = cleaned,
+            blackName = nick,
+            isSubmittingRoomAction = true
+        )
+        client.joinRoom(cleaned, nick)
+    }
+
+    fun cancelWaitingAndLeave() {
+        timerJob?.cancel()
+        client.disconnect()
+        _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
+        ensureConnected()
+    }
+
+    fun leaveMatchToLobby() {
+        timerJob?.cancel()
+        client.disconnect()
+        _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
+        ensureConnected()
+    }
+
+    fun disconnectCompletely() {
+        timerJob?.cancel()
+        client.disconnect()
+        _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
+    }
+
+    fun handleTap(pos: BoardPos) {
+        val state = _uiState.value
+        if (!state.isMyTurn || !pos.isValid) return
+
+        val selected = state.selectedPos
+        if (selected != null && state.legalTargets.contains(pos)) {
+            val move = XiangqiRules.validateMove(selected, pos, board)
+            if (move != null) {
+                commitLocalMove(move)
+                return
+            }
+        }
+        val piece = board.pieceAt(pos)
+        if (piece != null && piece.color == state.mySide) {
+            selectPiece(pos)
+            return
+        }
+        clearSelection()
+    }
+
+    fun selectPiece(pos: BoardPos) {
+        val state = _uiState.value
+        if (!state.isMyTurn) return
+        val piece = board.pieceAt(pos) ?: return
+        if (piece.color != state.mySide) return
+        val targets = XiangqiRules.legalMovesFrom(pos, board).map { it.to }.toSet()
+        _uiState.value = state.copy(selectedPos = pos, legalTargets = targets)
+        playEffect(SoundHapticManager.Effect.SELECT)
+    }
+
+    fun attemptDragMove(from: BoardPos, to: BoardPos): Boolean {
+        val state = _uiState.value
+        if (!state.isMyTurn || from == to) return false
+        val move = XiangqiRules.validateMove(from, to, board) ?: return false
+        commitLocalMove(move)
+        return true
+    }
+
+    fun clearSelection() {
+        _uiState.value = _uiState.value.copy(selectedPos = null, legalTargets = emptySet())
+    }
+
+    fun requestUndo() {
+        val state = _uiState.value
+        if (!state.canRequestUndo) return
+        pendingUndoRequesterSide = state.mySide
+        _uiState.value = state.copy(waitingForUndoReply = true)
+        client.sendUndoRequest()
+        showToast("已发送悔棋请求，等待对方回复...")
+    }
+
+    fun respondToUndo(accepted: Boolean) {
+        _uiState.value = _uiState.value.copy(incomingRequest = null)
+        client.sendUndoResponse(accepted)
+        if (accepted) {
+            applyAgreedUndo(pendingUndoRequesterSide ?: _uiState.value.opponentSide)
+            showToast("已同意对方悔棋")
+        }
+        pendingUndoRequesterSide = null
+    }
+
+    fun requestDraw() {
+        val state = _uiState.value
+        if (!state.canRequestDraw) return
+        _uiState.value = state.copy(waitingForDrawReply = true)
+        client.sendDrawRequest()
+        showToast("已发送求和请求，等待对方回复...")
+    }
+
+    fun respondToDraw(accepted: Boolean) {
+        _uiState.value = _uiState.value.copy(incomingRequest = null)
+        client.sendDrawResponse(accepted)
+        if (accepted) {
+            finishMatch(winner = null, reason = GameEndReason.AGREED_DRAW)
+        }
+    }
+
+    fun resign() {
+        val state = _uiState.value
+        if (state.status.isFinished) return
+        client.sendResign()
+        finishMatch(winner = state.opponentSide, reason = GameEndReason.RESIGNATION)
+    }
+
+    fun requestRematch() {
+        val state = _uiState.value
+        if (!state.opponentOnline) {
+            showToast("对方已离开房间，无法再来一局")
+            return
+        }
+        if (state.incomingRequest == OnlineIncomingRequest.REMATCH) {
+            respondToRematch(true)
+            return
+        }
+        _uiState.value = state.copy(waitingForRematchReply = true)
+        client.sendRematchRequest()
+        showToast("已邀请对方再来一局，等待确认...")
+    }
+
+    fun respondToRematch(accepted: Boolean) {
+        _uiState.value = _uiState.value.copy(incomingRequest = null)
+        if (accepted) {
+            client.sendRematchAccept()
+            resetBoardForNewRound()
+        }
+    }
+
+    fun dispose() {
+        client.disconnect()
+        scope.cancel()
+    }
+
+    private fun handleEvent(event: OnlineServerEvent) {
+        val state = _uiState.value
+        when (event) {
+            OnlineServerEvent.Connected -> {
+                _uiState.value = state.copy(
+                    connectionState = OnlineConnectionState.CONNECTED,
+                    lobbyErrorMessage = null
+                )
+            }
+            is OnlineServerEvent.Disconnected -> {
+                _uiState.value = state.copy(
+                    connectionState = OnlineConnectionState.DISCONNECTED,
+                    isSubmittingRoomAction = false
+                )
+                if (state.isInActiveMatch && !state.status.isFinished) {
+                    showToast("网络连接已断开")
+                }
+            }
+            is OnlineServerEvent.RoomCreated -> {
+                _uiState.value = state.copy(
+                    isSubmittingRoomAction = false,
+                    roomCode = event.room,
+                    mySide = PieceColor.RED,
+                    isWaitingForOpponent = true
+                )
+                onNavigateToWaitingRoom?.invoke()
+            }
+            is OnlineServerEvent.OpponentJoined -> {
+                val updated = if (!event.name.isNullOrEmpty()) {
+                    if (state.mySide == PieceColor.RED) state.copy(blackName = event.name, opponentOnline = true)
+                    else state.copy(redName = event.name, opponentOnline = true)
+                } else {
+                    state.copy(opponentOnline = true)
+                }
+                _uiState.value = updated
+            }
+            is OnlineServerEvent.GameStart -> {
+                val side = event.assignedSide ?: if (isHostCreator) PieceColor.RED else PieceColor.BLACK
+                val nick = ratingStore.state.value.displayNickname
+                val rName = event.redName.ifEmpty { if (side == PieceColor.RED) nick else "红方" }
+                val bName = event.blackName.ifEmpty { if (side == PieceColor.BLACK) nick else "黑方" }
+                val wasActive = state.isInActiveMatch
+                _uiState.value = state.copy(
+                    isSubmittingRoomAction = false,
+                    roomCode = event.room ?: state.roomCode,
+                    mySide = side,
+                    redName = rName,
+                    blackName = bName,
+                    opponentOnline = true,
+                    isWaitingForOpponent = false,
+                    isInActiveMatch = true
+                )
+                resetBoardForNewRound()
+                if (!wasActive) {
+                    onNavigateToOnlineGame?.invoke()
+                }
+            }
+            is OnlineServerEvent.RemoteMove -> {
+                if (!state.isInActiveMatch || state.status.isFinished) return
+                if (board.sideToMove != state.opponentSide) return
+                val legal = XiangqiRules.validateMove(event.from, event.to, board) ?: return
+                applyMoveToBoard(legal)
+            }
+            OnlineServerEvent.UndoRequest -> {
+                if (!state.isInActiveMatch || state.status.isFinished) return
+                pendingUndoRequesterSide = state.opponentSide
+                _uiState.value = state.copy(incomingRequest = OnlineIncomingRequest.UNDO)
+            }
+            is OnlineServerEvent.UndoResponse -> {
+                _uiState.value = state.copy(waitingForUndoReply = false)
+                if (event.accepted) {
+                    applyAgreedUndo(pendingUndoRequesterSide ?: state.mySide)
+                    showToast("对方已同意悔棋")
+                } else {
+                    showToast("对方拒绝了悔棋请求")
+                }
+                pendingUndoRequesterSide = null
+            }
+            OnlineServerEvent.DrawRequest -> {
+                if (!state.isInActiveMatch || state.status.isFinished) return
+                _uiState.value = state.copy(incomingRequest = OnlineIncomingRequest.DRAW)
+            }
+            is OnlineServerEvent.DrawResponse -> {
+                _uiState.value = state.copy(waitingForDrawReply = false)
+                if (event.accepted) {
+                    finishMatch(winner = null, reason = GameEndReason.AGREED_DRAW)
+                } else {
+                    showToast("对方拒绝了求和请求")
+                }
+            }
+            OnlineServerEvent.OpponentResigned -> {
+                if (!state.isInActiveMatch || state.status.isFinished) return
+                finishMatch(winner = state.mySide, reason = GameEndReason.RESIGNATION)
+            }
+            OnlineServerEvent.RematchRequest -> {
+                if (!state.isInActiveMatch) return
+                if (state.waitingForRematchReply) {
+                    client.sendRematchAccept()
+                    resetBoardForNewRound()
+                } else {
+                    _uiState.value = state.copy(incomingRequest = OnlineIncomingRequest.REMATCH)
+                }
+            }
+            OnlineServerEvent.RematchAccept -> {
+                if (!state.isInActiveMatch) return
+                resetBoardForNewRound()
+            }
+            OnlineServerEvent.OpponentLeft -> {
+                _uiState.value = state.copy(
+                    opponentOnline = false,
+                    waitingForUndoReply = false,
+                    waitingForDrawReply = false,
+                    waitingForRematchReply = false,
+                    incomingRequest = null
+                )
+                if (state.isInActiveMatch && !state.status.isFinished) {
+                    finishMatch(winner = state.mySide, reason = GameEndReason.OPPONENT_LEFT)
+                } else {
+                    showToast("对方已离开房间")
+                }
+            }
+            is OnlineServerEvent.ServerError -> {
+                _uiState.value = state.copy(
+                    isSubmittingRoomAction = false,
+                    lobbyErrorMessage = event.message
+                )
+                showToast(event.message)
+            }
+        }
+    }
+
+    private fun commitLocalMove(move: ChessMove) {
+        applyMoveToBoard(move)
+        client.sendMove(move.from, move.to)
+    }
+
+    private fun applyMoveToBoard(move: ChessMove) {
+        board.makeMove(move)
+        val nextStatus = XiangqiRules.evaluateStatus(board)
+        _uiState.value = _uiState.value.copy(
+            squares = board.squares.toList(),
+            sideToMove = board.sideToMove,
+            status = nextStatus,
+            selectedPos = null,
+            legalTargets = emptySet(),
+            lastMove = move,
+            plyCount = board.plyCount
+        )
+        when (nextStatus) {
+            is GameStatus.Finished -> finishMatch(nextStatus.winner, nextStatus.reason)
+            is GameStatus.Check -> {
+                playEffect(SoundHapticManager.Effect.CHECK)
+                triggerCheckBanner()
+            }
+            GameStatus.Playing -> {
+                val eff = if (move.capturedPiece != null) SoundHapticManager.Effect.CAPTURE else SoundHapticManager.Effect.MOVE
+                playEffect(eff)
+            }
+        }
+    }
+
+    private fun applyAgreedUndo(requesterSide: PieceColor) {
+        val plies = if (board.sideToMove == requesterSide) minOf(2, board.plyCount) else minOf(1, board.plyCount)
+        repeat(plies) { board.unmakeLastMove() }
+        val st = XiangqiRules.evaluateStatus(board)
+        _uiState.value = _uiState.value.copy(
+            squares = board.squares.toList(),
+            sideToMove = board.sideToMove,
+            status = st,
+            selectedPos = null,
+            legalTargets = emptySet(),
+            lastMove = board.lastMove,
+            plyCount = board.plyCount
+        )
+        playEffect(SoundHapticManager.Effect.SELECT)
+    }
+
+    private fun resetBoardForNewRound() {
+        board = XiangqiBoard()
+        pendingUndoRequesterSide = null
+        _uiState.value = _uiState.value.copy(
+            squares = board.squares.toList(),
+            sideToMove = board.sideToMove,
+            status = GameStatus.Playing,
+            selectedPos = null,
+            legalTargets = emptySet(),
+            lastMove = null,
+            plyCount = 0,
+            totalElapsedSeconds = 0,
+            myElapsedSeconds = 0,
+            opponentElapsedSeconds = 0,
+            incomingRequest = null,
+            settlement = null,
+            waitingForUndoReply = false,
+            waitingForDrawReply = false,
+            waitingForRematchReply = false
+        )
+        startClock()
+    }
+
+    private fun finishMatch(winner: PieceColor?, reason: GameEndReason) {
+        timerJob?.cancel()
+        val st = _uiState.value
+        val rounds = ((board.plyCount + 1) / 2).coerceAtLeast(1)
+        val summary = OnlineSettlementSummary(
+            roomCode = st.roomCode,
+            winner = winner,
+            mySide = st.mySide,
+            redName = st.redName,
+            blackName = st.blackName,
+            reason = reason,
+            totalRounds = rounds,
+            durationSeconds = st.totalElapsedSeconds
+        )
+        _uiState.value = st.copy(
+            status = GameStatus.Finished(winner, reason),
+            incomingRequest = null,
+            waitingForUndoReply = false,
+            waitingForDrawReply = false,
+            settlement = summary
+        )
+        playEffect(if (summary.playerResult == PlayerMatchResult.WIN) SoundHapticManager.Effect.VICTORY else SoundHapticManager.Effect.DEFEAT)
+    }
+
+    private fun triggerCheckBanner() {
+        checkBannerJob?.cancel()
+        _uiState.value = _uiState.value.copy(showCheckBanner = true)
+        checkBannerJob = scope.launch {
+            delay(1350L)
+            _uiState.value = _uiState.value.copy(showCheckBanner = false)
+        }
+    }
+
+    private fun showToast(msg: String) {
+        toastJob?.cancel()
+        _uiState.value = _uiState.value.copy(toastMessage = msg)
+        toastJob = scope.launch {
+            delay(2600L)
+            _uiState.value = _uiState.value.copy(toastMessage = null)
+        }
+    }
+
+    private fun startClock() {
+        timerJob?.cancel()
+        timerJob = scope.launch {
+            while (isActive) {
+                delay(1000L)
+                val st = _uiState.value
+                if (st.status.isFinished) break
+                val isMine = st.sideToMove == st.mySide
+                _uiState.value = st.copy(
+                    totalElapsedSeconds = st.totalElapsedSeconds + 1,
+                    myElapsedSeconds = if (isMine) st.myElapsedSeconds + 1 else st.myElapsedSeconds,
+                    opponentElapsedSeconds = if (!isMine) st.opponentElapsedSeconds + 1 else st.opponentElapsedSeconds
+                )
+            }
+        }
+    }
+
+    private fun playEffect(effect: SoundHapticManager.Effect) {
+        val profile = ratingStore.state.value
+        soundHaptic.play(effect, profile.soundEnabled, profile.hapticsEnabled)
+    }
+}

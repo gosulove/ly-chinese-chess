@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leongyutrading.lychinesechess.core.service.OnlineConnectionState
 import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
 import com.leongyutrading.lychinesechess.ui.theme.CircleBackButton
 import com.leongyutrading.lychinesechess.ui.theme.ConnectionStatusBadge
@@ -74,6 +76,15 @@ fun WaitingRoomScreen(
         if (copied) {
             delay(1800)
             copied = false
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            val latest = controller.uiState.value
+            if (latest.isWaitingForOpponent && !latest.isInActiveMatch) {
+                controller.cancelWaitingAndLeave()
+            }
         }
     }
 
@@ -116,7 +127,15 @@ fun WaitingRoomScreen(
                     color = XiangqiColors.InkPrimary
                 )
                 Spacer(Modifier.weight(1f))
-                ConnectionStatusBadge(state = uiState.connectionState, connectedLabel = "已连接")
+                ConnectionStatusBadge(
+                    state = uiState.connectionState,
+                    connectedLabel = "已连接",
+                    onClick = {
+                        if (uiState.connectionState != OnlineConnectionState.CONNECTED) {
+                            controller.reconnect()
+                        }
+                    }
+                )
             }
 
             Spacer(Modifier.weight(1f))

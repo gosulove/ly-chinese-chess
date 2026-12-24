@@ -16,6 +16,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.leongyutrading.lychinesechess.core.model.AIDifficulty
 import com.leongyutrading.lychinesechess.core.model.PieceColor
 import com.leongyutrading.lychinesechess.core.service.RatingStore
@@ -73,6 +77,19 @@ private fun XiangqiAppRoot(
     val profile by ratingStore.state.collectAsState()
     val aiController = remember { AIGameController(ratingStore, soundHaptic) }
     val onlineController = remember { OnlineGameController(ratingStore, soundHaptic) }
+    val lifecycleOwner = LocalContext.current as? LifecycleOwner
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onlineController.handleAppResumed()
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {

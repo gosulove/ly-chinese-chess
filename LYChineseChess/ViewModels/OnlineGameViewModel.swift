@@ -79,6 +79,9 @@ public final class OnlineGameViewModel: ObservableObject {
     private let client = OnlineChessClient()
     private var pendingUndoRequesterSide: PieceColor?
     private var isHostCreator: Bool = true
+    private var isOnlineSectionActive: Bool = false
+    private var reconnectTask: Task<Void, Never>?
+    private var reconnectAttempt: Int = 0
     private var timerTask: Task<Void, Never>?
     private var checkBannerTask: Task<Void, Never>?
     private var checkmateRevealTask: Task<Void, Never>?
@@ -93,6 +96,7 @@ public final class OnlineGameViewModel: ObservableObject {
     }
 
     deinit {
+        reconnectTask?.cancel()
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
@@ -152,17 +156,40 @@ public final class OnlineGameViewModel: ObservableObject {
     // MARK: - 连接与房间管理
 
     public func ensureConnected() {
+        isOnlineSectionActive = true
         guard connectionState == .disconnected else { return }
+        reconnectTask?.cancel()
+        reconnectTask = nil
         lobbyErrorMessage = nil
         connectionState = .connecting
         client.connect()
     }
 
     public func reconnect() {
+        isOnlineSectionActive = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
         client.disconnect()
         connectionState = .connecting
         lobbyErrorMessage = nil
         client.connect()
+    }
+
+    /// 从后台/锁屏返回前台时，检查连接状态并触发断线重连（等待页房主重连后自动认领原房号）
+    public func handleAppDidBecomeActive() {
+        guard isOnlineSectionActive || isWaitingForOpponent || isInActiveMatch else { return }
+        switch connectionState {
+        case .disconnected:
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            reconnectAttempt = 0
+            ensureConnected()
+        case .connected:
+            client.verifyConnection()
+        case .connecting:
+            break
+        }
     }
 
     public func createRoom() {
@@ -174,6 +201,7 @@ public final class OnlineGameViewModel: ObservableObject {
         }
         isHostCreator = true
         mySide = .red
+        roomCode = ""
         redName = ratingStore.displayNickname
         blackName = "好友"
         isSubmittingRoomAction = true
@@ -201,16 +229,26 @@ public final class OnlineGameViewModel: ObservableObject {
     }
 
     public func cancelWaitingAndLeave() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        let shouldNotifyServer = isWaitingForOpponent
         isWaitingForOpponent = false
         isInActiveMatch = false
         isSubmittingRoomAction = false
         roomCode = ""
-        client.disconnect()
-        connectionState = .disconnected
-        ensureConnected()
+        if shouldNotifyServer && connectionState == .connected {
+            // 主动取消等待或离开等待页：通知服务端立即销毁房间，并保持大厅连接畅通
+            client.cancelRoom()
+        } else if connectionState == .disconnected && isOnlineSectionActive {
+            ensureConnected()
+        }
     }
 
     public func leaveMatchToLobby() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
@@ -235,6 +273,13 @@ public final class OnlineGameViewModel: ObservableObject {
     }
 
     public func disconnectCompletely() {
+        isOnlineSectionActive = false
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectAttempt = 0
+        if isWaitingForOpponent && connectionState == .connected {
+            client.cancelRoom()
+        }
         timerTask?.cancel()
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
@@ -381,8 +426,15 @@ public final class OnlineGameViewModel: ObservableObject {
     private func handleServerEvent(_ event: OnlineServerEvent) {
         switch event {
         case .connected:
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            reconnectAttempt = 0
             connectionState = .connected
             lobbyErrorMessage = nil
+            // 在等待好友加入页（房主）断线重连成功后，自动携带原 4 位房号恢复/认领原房间（3 分钟保活）
+            if isWaitingForOpponent && isHostCreator && roomCode.count == 4 {
+                client.createRoom(playerName: ratingStore.displayNickname, roomCode: roomCode)
+            }
 
         case .disconnected:
             connectionState = .disconnected
@@ -390,13 +442,19 @@ public final class OnlineGameViewModel: ObservableObject {
             if isInActiveMatch && !status.isFinished {
                 showToast("网络连接已断开")
             }
+            if isWaitingForOpponent {
+                scheduleWaitingReconnect()
+            }
 
         case .roomCreated(let room):
             isSubmittingRoomAction = false
+            let wasAlreadyWaiting = isWaitingForOpponent
             roomCode = room
             mySide = .red
             isWaitingForOpponent = true
-            onNavigateToWaitingRoom?()
+            if !wasAlreadyWaiting {
+                onNavigateToWaitingRoom?()
+            }
 
         case .opponentJoined(let name):
             if let name, !name.isEmpty {
@@ -409,6 +467,9 @@ public final class OnlineGameViewModel: ObservableObject {
             opponentOnline = true
 
         case .gameStart(let room, let rName, let bName, let assignedSide):
+            reconnectTask?.cancel()
+            reconnectTask = nil
+            reconnectAttempt = 0
             isSubmittingRoomAction = false
             if let room, !room.isEmpty {
                 roomCode = room
@@ -686,6 +747,25 @@ public final class OnlineGameViewModel: ObservableObject {
             withAnimation(.easeOut(duration: 0.25)) {
                 self?.toastMessage = nil
             }
+        }
+    }
+
+    private func scheduleWaitingReconnect() {
+        guard isWaitingForOpponent else { return }
+        reconnectTask?.cancel()
+        let delaySeconds: UInt64
+        switch reconnectAttempt {
+        case 0:  delaySeconds = 1
+        case 1:  delaySeconds = 2
+        case 2:  delaySeconds = 3
+        default: delaySeconds = 5
+        }
+        reconnectAttempt += 1
+        reconnectTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delaySeconds * 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.isWaitingForOpponent, self.connectionState == .disconnected else { return }
+            self.ensureConnected()
         }
     }
 

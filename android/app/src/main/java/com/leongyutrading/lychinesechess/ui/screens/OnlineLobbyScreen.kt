@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -91,7 +92,8 @@ fun OnlineLobbyScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .imePadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 顶部栏
@@ -128,13 +130,13 @@ fun OnlineLobbyScreen(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .weight(1f)
                     .widthIn(max = 540.dp)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)
             ) {
                 if (!uiState.lobbyErrorMessage.isNullOrEmpty()) {
                     Row(
@@ -157,8 +159,8 @@ fun OnlineLobbyScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.padding(20.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Icon(Icons.Filled.GridView, contentDescription = null, tint = XiangqiColors.Vermilion, modifier = Modifier.size(20.dp))
@@ -173,7 +175,7 @@ fun OnlineLobbyScreen(
                                 .clip(RoundedCornerShape(50))
                                 .background(XiangqiColors.ParchmentTint)
                                 .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(50))
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             Text("我的房间号：", fontSize = 14.5.sp, color = XiangqiColors.InkSecondary)
                             Text(
@@ -228,8 +230,8 @@ fun OnlineLobbyScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.padding(20.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MiniPieceToken("将", isRed = false, size = 26.dp)
@@ -264,7 +266,7 @@ fun OnlineLobbyScreen(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(60.dp)
+                                            .height(56.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(XiangqiColors.ParchmentTint.copy(alpha = 0.75f))
                                             .border(
@@ -314,7 +316,7 @@ fun OnlineLobbyScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 ) {
                     Icon(Icons.Filled.Devices, contentDescription = null, tint = XiangqiColors.InkTertiary, modifier = Modifier.size(15.dp))
                     Text("支持 iOS 与 Android 跨平台实时对战", fontSize = 12.5.sp, color = XiangqiColors.InkSecondary)

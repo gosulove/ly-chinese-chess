@@ -43,6 +43,7 @@ public final class OnlineChessClient: NSObject {
     private var session: URLSession?
     private var webSocketTask: URLSessionWebSocketTask?
     private var heartbeatTask: Task<Void, Never>?
+    private var pongTimeoutTask: Task<Void, Never>?
     private var receiveTask: Task<Void, Never>?
     private var isManualDisconnect = false
     private var isConnected = false
@@ -70,6 +71,8 @@ public final class OnlineChessClient: NSObject {
         isConnected = false
         heartbeatTask?.cancel()
         heartbeatTask = nil
+        pongTimeoutTask?.cancel()
+        pongTimeoutTask = nil
         receiveTask?.cancel()
         receiveTask = nil
         webSocketTask?.cancel(with: .normalClosure, reason: nil)
@@ -78,10 +81,30 @@ public final class OnlineChessClient: NSObject {
         session = nil
     }
 
+    /// 前台恢复时主动探活：发送 ping 并在 3 秒内未收到服务端响应时判定为半开死连接并触发断线回调
+    public func verifyConnection() {
+        guard isConnected, let task = webSocketTask else { return }
+        pongTimeoutTask?.cancel()
+        sendJSON(["type": "ping"])
+        pongTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled, let self, self.webSocketTask === task else { return }
+            self.handleConnectionClosed(for: task, reason: "ping_timeout")
+        }
+    }
+
     // MARK: - 发送协议消息
 
-    public func createRoom(playerName: String) {
-        sendJSON(["type": "create_room", "name": playerName])
+    public func createRoom(playerName: String, roomCode: String? = nil) {
+        var payload: [String: Any] = ["type": "create_room", "name": playerName]
+        if let roomCode, !roomCode.isEmpty {
+            payload["room"] = roomCode
+        }
+        sendJSON(payload)
+    }
+
+    public func cancelRoom() {
+        sendJSON(["type": "cancel_room"])
     }
 
     public func joinRoom(roomCode: String, playerName: String) {
@@ -134,7 +157,7 @@ public final class OnlineChessClient: NSObject {
         task.send(.string(text)) { [weak self] error in
             if let error {
                 Task { @MainActor [weak self] in
-                    self?.handleConnectionClosed(reason: error.localizedDescription)
+                    self?.handleConnectionClosed(for: task, reason: error.localizedDescription)
                 }
             }
         }
@@ -172,20 +195,24 @@ public final class OnlineChessClient: NSObject {
                     }
                 } catch {
                     guard !Task.isCancelled else { break }
-                    self?.handleConnectionClosed(reason: error.localizedDescription)
+                    self?.handleConnectionClosed(for: task, reason: error.localizedDescription)
                     break
                 }
             }
         }
     }
 
-    private func handleConnectionClosed(reason: String?) {
+    private func handleConnectionClosed(for task: URLSessionWebSocketTask, reason: String?) {
+        guard self.webSocketTask === task else { return }
         let wasManual = isManualDisconnect
         isConnected = false
         heartbeatTask?.cancel()
         heartbeatTask = nil
+        pongTimeoutTask?.cancel()
+        pongTimeoutTask = nil
         receiveTask?.cancel()
         receiveTask = nil
+        webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
         session?.invalidateAndCancel()
         session = nil
@@ -197,6 +224,9 @@ public final class OnlineChessClient: NSObject {
     // MARK: - JSON 协议解析（与 Android 端保持完全一致）
 
     private func handleIncomingText(_ text: String) {
+        pongTimeoutTask?.cancel()
+        pongTimeoutTask = nil
+
         guard let data = text.data(using: .utf8),
               let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let type = dict["type"] as? String else {
@@ -305,7 +335,7 @@ extension OnlineChessClient: URLSessionWebSocketDelegate {
     ) {
         Task { @MainActor [weak self] in
             guard let self, self.webSocketTask === webSocketTask else { return }
-            self.handleConnectionClosed(reason: nil)
+            self.handleConnectionClosed(for: webSocketTask, reason: nil)
         }
     }
 }

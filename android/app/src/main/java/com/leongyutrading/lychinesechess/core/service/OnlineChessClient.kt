@@ -59,47 +59,84 @@ class OnlineChessClient(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var webSocket: WebSocket? = null
     private var heartbeatJob: Job? = null
+    private var pongTimeoutJob: Job? = null
     @Volatile
     private var isManualDisconnect = false
+    @Volatile
+    private var isConnected = false
 
     fun connect() {
         if (webSocket != null) return
         isManualDisconnect = false
+        isConnected = false
         val request = Request.Builder().url(WS_ENDPOINT).build()
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 if (ws !== webSocket) return
+                isConnected = true
                 startHeartbeat()
                 dispatch(OnlineServerEvent.Connected)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
                 if (ws !== webSocket) return
+                pongTimeoutJob?.cancel()
+                pongTimeoutJob = null
                 parseMessage(text)
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                if (ws !== webSocket) return
-                cleanup(reason.ifEmpty { null })
+                cleanup(ws, reason.ifEmpty { null })
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                if (ws !== webSocket) return
-                cleanup(t.message)
+                cleanup(ws, t.message)
             }
         })
     }
 
     fun disconnect() {
         isManualDisconnect = true
+        isConnected = false
         heartbeatJob?.cancel()
         heartbeatJob = null
+        pongTimeoutJob?.cancel()
+        pongTimeoutJob = null
         webSocket?.close(1000, "client_disconnect")
         webSocket = null
     }
 
-    fun createRoom(playerName: String) {
-        send(JSONObject().put("type", "create_room").put("name", playerName))
+    /**
+     * 前台恢复时主动探活：发送 ping 并在 3 秒内未收到服务端任何帧时判定为半开死连接并触发断线回调
+     */
+    fun verifyConnection() {
+        val ws = webSocket ?: return
+        if (!isConnected) return
+        pongTimeoutJob?.cancel()
+        val sent = ws.send(JSONObject().put("type", "ping").toString())
+        if (!sent) {
+            cleanup(ws, "send_failed")
+            return
+        }
+        pongTimeoutJob = scope.launch {
+            delay(3_000L)
+            if (webSocket === ws && isConnected) {
+                ws.cancel()
+                cleanup(ws, "ping_timeout")
+            }
+        }
+    }
+
+    fun createRoom(playerName: String, roomCode: String? = null) {
+        val obj = JSONObject().put("type", "create_room").put("name", playerName)
+        if (!roomCode.isNullOrEmpty()) {
+            obj.put("room", roomCode)
+        }
+        send(obj)
+    }
+
+    fun cancelRoom() {
+        send(JSONObject().put("type", "cancel_room"))
     }
 
     fun joinRoom(roomCode: String, playerName: String) {
@@ -137,10 +174,14 @@ class OnlineChessClient(
         }
     }
 
-    private fun cleanup(reason: String?) {
+    private fun cleanup(ws: WebSocket, reason: String?) {
+        if (ws !== webSocket) return
         val manual = isManualDisconnect
+        isConnected = false
         heartbeatJob?.cancel()
         heartbeatJob = null
+        pongTimeoutJob?.cancel()
+        pongTimeoutJob = null
         webSocket = null
         if (!manual) {
             dispatch(OnlineServerEvent.Disconnected(reason))

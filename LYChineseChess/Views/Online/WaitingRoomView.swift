@@ -6,7 +6,7 @@ public struct WaitingRoomView: View {
     @ObservedObject var onlineVM: OnlineGameViewModel
     let onCancel: () -> Void
 
-    @State private var ringRotation: Double = 0
+    @State private var isAnimatingRing: Bool = false
     @State private var copiedRoomCode: Bool = false
 
     public init(onlineVM: OnlineGameViewModel, onCancel: @escaping () -> Void) {
@@ -15,26 +15,30 @@ public struct WaitingRoomView: View {
     }
 
     public var body: some View {
-        ZStack {
+        VStack(spacing: 0) {
+            Spacer(minLength: 12)
+
+            waitingCard
+                .padding(.horizontal, 22)
+                .frame(maxWidth: 480)
+
+            Spacer(minLength: 16)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            topBar
+        }
+        .background {
             RicePaperBackground(showBambooAccents: true)
-
-            VStack(spacing: 0) {
-                topBar
-
-                Spacer(minLength: 12)
-
-                waitingCard
-                    .padding(.horizontal, 22)
-                    .frame(maxWidth: 480)
-
-                Spacer(minLength: 16)
-            }
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
-            withAnimation(.linear(duration: 8.0).repeatForever(autoreverses: false)) {
-                ringRotation = 360
+            isAnimatingRing = true
+        }
+        .onDisappear {
+            if onlineVM.isWaitingForOpponent && !onlineVM.isInActiveMatch {
+                onlineVM.cancelWaitingAndLeave()
             }
         }
     }
@@ -56,11 +60,18 @@ public struct WaitingRoomView: View {
 
             ConnectionStatusBadge(
                 state: onlineVM.connectionState,
-                connectedLabel: "已连接"
+                connectedLabel: "已连接",
+                onTap: {
+                    if onlineVM.connectionState != .connected {
+                        onlineVM.reconnect()
+                    }
+                }
             )
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 
     private var waitingCard: some View {
@@ -81,7 +92,8 @@ public struct WaitingRoomView: View {
                         style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                     )
                     .frame(width: 102, height: 102)
-                    .rotationEffect(.degrees(ringRotation))
+                    .rotationEffect(.degrees(isAnimatingRing ? 360 : 0))
+                    .animation(.linear(duration: 8.0).repeatForever(autoreverses: false), value: isAnimatingRing)
 
                 Circle()
                     .stroke(
@@ -89,7 +101,8 @@ public struct WaitingRoomView: View {
                         style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
                     )
                     .frame(width: 82, height: 82)
-                    .rotationEffect(.degrees(-ringRotation * 0.5))
+                    .rotationEffect(.degrees(isAnimatingRing ? -360 : 0))
+                    .animation(.linear(duration: 16.0).repeatForever(autoreverses: false), value: isAnimatingRing)
 
                 MiniPieceToken(character: "帅", isRed: true, size: 58)
             }

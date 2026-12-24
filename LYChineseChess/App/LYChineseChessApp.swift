@@ -13,6 +13,7 @@ private enum AppRoute: Hashable {
 @main
 struct LYChineseChessApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @Environment(\.scenePhase) private var scenePhase
 
     @StateObject private var ratingStore: RatingStore
     @StateObject private var onlineVM: OnlineGameViewModel
@@ -120,6 +121,11 @@ struct LYChineseChessApp: App {
             // 严格锁死浅色暖宣纸模式，禁止任何深色/黑色主题
             .preferredColorScheme(.light)
             .tint(XiangqiTheme.vermilion)
+            .onChange(of: scenePhase) { _, newPhase in
+                if newPhase == .active {
+                    onlineVM.handleAppDidBecomeActive()
+                }
+            }
         }
     }
 

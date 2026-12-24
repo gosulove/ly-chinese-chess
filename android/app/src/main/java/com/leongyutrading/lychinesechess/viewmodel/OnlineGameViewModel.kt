@@ -109,7 +109,10 @@ class OnlineGameController(
 
     private var board = XiangqiBoard()
     private var isHostCreator = true
+    private var isOnlineSectionActive = false
     private var pendingUndoRequesterSide: PieceColor? = null
+    private var reconnectJob: Job? = null
+    private var reconnectAttempt = 0
     private var timerJob: Job? = null
     private var checkBannerJob: Job? = null
     private var checkmateRevealJob: Job? = null
@@ -123,7 +126,10 @@ class OnlineGameController(
     val uiState: StateFlow<OnlineGameUiState> = _uiState.asStateFlow()
 
     fun ensureConnected() {
+        isOnlineSectionActive = true
         if (_uiState.value.connectionState != OnlineConnectionState.DISCONNECTED) return
+        reconnectJob?.cancel()
+        reconnectJob = null
         _uiState.value = _uiState.value.copy(
             connectionState = OnlineConnectionState.CONNECTING,
             lobbyErrorMessage = null
@@ -132,12 +138,36 @@ class OnlineGameController(
     }
 
     fun reconnect() {
+        isOnlineSectionActive = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
         client.disconnect()
         _uiState.value = _uiState.value.copy(
             connectionState = OnlineConnectionState.CONNECTING,
             lobbyErrorMessage = null
         )
         client.connect()
+    }
+
+    /**
+     * 从后台/锁屏返回前台时检查连接状态并触发断线重连（等待页房主重连后自动恢复原房号）
+     */
+    fun handleAppResumed() {
+        val state = _uiState.value
+        if (!isOnlineSectionActive && !state.isWaitingForOpponent && !state.isInActiveMatch) return
+        when (state.connectionState) {
+            OnlineConnectionState.DISCONNECTED -> {
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
+                ensureConnected()
+            }
+            OnlineConnectionState.CONNECTED -> {
+                client.verifyConnection()
+            }
+            OnlineConnectionState.CONNECTING -> Unit
+        }
     }
 
     fun createRoom() {
@@ -152,6 +182,7 @@ class OnlineGameController(
         _uiState.value = state.copy(
             lobbyErrorMessage = null,
             mySide = PieceColor.RED,
+            roomCode = "",
             redName = nick,
             blackName = "好友",
             isSubmittingRoomAction = true
@@ -184,16 +215,29 @@ class OnlineGameController(
     }
 
     fun cancelWaitingAndLeave() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
         captureEffectJob?.cancel()
-        client.disconnect()
-        _uiState.value = OnlineGameUiState(connectionState = OnlineConnectionState.DISCONNECTED)
-        ensureConnected()
+        val prev = _uiState.value
+        val shouldNotifyServer = prev.isWaitingForOpponent
+        val keepConnectionState = prev.connectionState
+        _uiState.value = OnlineGameUiState(connectionState = keepConnectionState)
+        if (shouldNotifyServer && keepConnectionState == OnlineConnectionState.CONNECTED) {
+            // 主动取消等待或离开等待页：通知服务端立即销毁房间，并保持大厅连接畅通
+            client.cancelRoom()
+        } else if (keepConnectionState == OnlineConnectionState.DISCONNECTED && isOnlineSectionActive) {
+            ensureConnected()
+        }
     }
 
     fun leaveMatchToLobby() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
@@ -204,6 +248,14 @@ class OnlineGameController(
     }
 
     fun disconnectCompletely() {
+        isOnlineSectionActive = false
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
+        val prev = _uiState.value
+        if (prev.isWaitingForOpponent && prev.connectionState == OnlineConnectionState.CONNECTED) {
+            client.cancelRoom()
+        }
         timerJob?.cancel()
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
@@ -330,6 +382,11 @@ class OnlineGameController(
     }
 
     fun dispose() {
+        reconnectJob?.cancel()
+        val prev = _uiState.value
+        if (prev.isWaitingForOpponent && prev.connectionState == OnlineConnectionState.CONNECTED) {
+            client.cancelRoom()
+        }
         client.disconnect()
         scope.cancel()
     }
@@ -338,10 +395,20 @@ class OnlineGameController(
         val state = _uiState.value
         when (event) {
             OnlineServerEvent.Connected -> {
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
                 _uiState.value = state.copy(
                     connectionState = OnlineConnectionState.CONNECTED,
                     lobbyErrorMessage = null
                 )
+                // 等待好友加入页（房主）断线重连成功后，自动携带原 4 位房号恢复/认领原房间（3 分钟保活）
+                if (state.isWaitingForOpponent && isHostCreator && state.roomCode.length == 4) {
+                    client.createRoom(
+                        playerName = ratingStore.state.value.displayNickname,
+                        roomCode = state.roomCode
+                    )
+                }
             }
             is OnlineServerEvent.Disconnected -> {
                 _uiState.value = state.copy(
@@ -351,15 +418,21 @@ class OnlineGameController(
                 if (state.isInActiveMatch && !state.status.isFinished) {
                     showToast("网络连接已断开")
                 }
+                if (state.isWaitingForOpponent) {
+                    scheduleWaitingReconnect()
+                }
             }
             is OnlineServerEvent.RoomCreated -> {
+                val wasWaiting = state.isWaitingForOpponent
                 _uiState.value = state.copy(
                     isSubmittingRoomAction = false,
                     roomCode = event.room,
                     mySide = PieceColor.RED,
                     isWaitingForOpponent = true
                 )
-                onNavigateToWaitingRoom?.invoke()
+                if (!wasWaiting) {
+                    onNavigateToWaitingRoom?.invoke()
+                }
             }
             is OnlineServerEvent.OpponentJoined -> {
                 val updated = if (!event.name.isNullOrEmpty()) {
@@ -371,6 +444,9 @@ class OnlineGameController(
                 _uiState.value = updated
             }
             is OnlineServerEvent.GameStart -> {
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
                 val side = event.assignedSide ?: if (isHostCreator) PieceColor.RED else PieceColor.BLACK
                 val nick = ratingStore.state.value.displayNickname
                 val rName = event.redName.ifEmpty { if (side == PieceColor.RED) nick else "红方" }
@@ -637,6 +713,25 @@ class OnlineGameController(
         toastJob = scope.launch {
             delay(2600L)
             _uiState.value = _uiState.value.copy(toastMessage = null)
+        }
+    }
+
+    private fun scheduleWaitingReconnect() {
+        if (!_uiState.value.isWaitingForOpponent) return
+        reconnectJob?.cancel()
+        val delayMs = when (reconnectAttempt) {
+            0 -> 1_000L
+            1 -> 2_000L
+            2 -> 3_000L
+            else -> 5_000L
+        }
+        reconnectAttempt += 1
+        reconnectJob = scope.launch {
+            delay(delayMs)
+            val current = _uiState.value
+            if (current.isWaitingForOpponent && current.connectionState == OnlineConnectionState.DISCONNECTED) {
+                ensureConnected()
+            }
         }
     }
 

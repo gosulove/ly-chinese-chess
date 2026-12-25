@@ -241,26 +241,25 @@ public struct XiangqiInteractiveBoard: View {
     }
 }
 
-// MARK: - 高清雕花竹木棋盘几何计算器（精确对齐 board_bamboo 9×10 刻线交点与宽河界无遮挡区）
+// MARK: - 标准等距 9×10 雕花竹木棋盘几何计算器（精确对齐浅色 board_bamboo 671×754 交叉点，河界与常规行严格等高）
 
 private struct BoardMetrics {
     let boardWidth: CGFloat
     let boardHeight: CGFloat
+    let gridLeft: CGFloat
+    let gridTop: CGFloat
+    let cellWidth: CGFloat
+    let cellHeight: CGFloat
     let cellSize: CGFloat
     let pieceDiameter: CGFloat
 
-    /// board_bamboo.png 精确宽高比（672 × 790）
-    static let boardAspectRatio: CGFloat = 672.0 / 790.0
-    /// 9 条竖线与 10 条横线在 board_bamboo.png 中的归一化精确坐标
-    static let colFracs: [CGFloat] = [
-        0.089286, 0.191964, 0.294643, 0.395833, 0.498512,
-        0.601190, 0.702381, 0.805060, 0.907738
-    ]
-    static let rowFracs: [CGFloat] = [
-        0.081013, 0.169620, 0.256962, 0.345570, 0.432911,
-        0.564557, 0.651899, 0.740506, 0.827848, 0.915190
-    ]
-    static let cellWidthFrac: CGFloat = (0.907738 - 0.089286) / 8.0
+    /// 新浅色雕花竹木底图 board_bamboo.png 精确宽高比（671 × 754）
+    static let boardAspectRatio: CGFloat = 671.0 / 754.0
+    /// 底图 9×10 标准刻线区域的归一化四边内边距（相邻行与河界垂直间距完全相等）
+    static let gridLeftFrac: CGFloat = 60.0 / 671.0
+    static let gridRightFrac: CGFloat = 610.0 / 671.0
+    static let gridTopFrac: CGFloat = 63.0 / 754.0
+    static let gridBottomFrac: CGFloat = 688.0 / 754.0
 
     init(containerSize: CGSize) {
         let ratio = Self.boardAspectRatio
@@ -269,17 +268,26 @@ private struct BoardMetrics {
         self.boardWidth = max(1, fittedWidth)
         self.boardHeight = max(1, fittedHeight)
 
-        self.cellSize = boardWidth * Self.cellWidthFrac
-        // 同比放大高清实木棋子，单手点选顺手且与楚河汉界留出洁净间距
-        self.pieceDiameter = cellSize * 0.96
+        let left = boardWidth * Self.gridLeftFrac
+        let right = boardWidth * Self.gridRightFrac
+        let top = boardHeight * Self.gridTopFrac
+        let bottom = boardHeight * Self.gridBottomFrac
+
+        self.gridLeft = left
+        self.gridTop = top
+        self.cellWidth = (right - left) / 8.0
+        self.cellHeight = (bottom - top) / 9.0
+        self.cellSize = min(cellWidth, cellHeight)
+        // 棋子直径与格子同比例放大，中心精准落于交叉点且不越界
+        self.pieceDiameter = cellSize * 0.94
     }
 
     func xForDisplayCol(_ col: Int) -> CGFloat {
-        Self.colFracs[max(0, min(8, col))] * boardWidth
+        gridLeft + CGFloat(col) * cellWidth
     }
 
     func yForDisplayRow(_ row: Int) -> CGFloat {
-        Self.rowFracs[max(0, min(9, row))] * boardHeight
+        gridTop + CGFloat(row) * cellHeight
     }
 
     func point(for pos: BoardPosition, flipped: Bool) -> CGPoint {
@@ -292,33 +300,20 @@ private struct BoardMetrics {
     }
 
     func nearestPosition(to boardPoint: CGPoint, flipped: Bool, maxDistanceFactor: CGFloat) -> BoardPosition? {
-        var bestCol = -1
-        var bestRow = -1
-        var bestDist = CGFloat.greatestFiniteMagnitude
+        let col = Int(((boardPoint.x - gridLeft) / cellWidth).rounded())
+        let row = Int(((boardPoint.y - gridTop) / cellHeight).rounded())
+        guard (0..<9).contains(col), (0..<10).contains(row) else { return nil }
 
-        for col in 0..<9 {
-            let cx = xForDisplayCol(col)
-            let dx = boardPoint.x - cx
-            if abs(dx) > cellSize * maxDistanceFactor { continue }
-            for row in 0..<10 {
-                let cy = yForDisplayRow(row)
-                let d = hypot(dx, boardPoint.y - cy)
-                if d < bestDist {
-                    bestDist = d
-                    bestCol = col
-                    bestRow = row
-                }
-            }
-        }
-        guard bestCol >= 0, bestRow >= 0, bestDist <= cellSize * maxDistanceFactor else { return nil }
+        let dist = hypot(boardPoint.x - xForDisplayCol(col), boardPoint.y - yForDisplayRow(row))
+        guard dist <= cellSize * maxDistanceFactor else { return nil }
 
-        let file = flipped ? (8 - bestCol) : bestCol
-        let rank = flipped ? (9 - bestRow) : bestRow
+        let file = flipped ? (8 - col) : col
+        let rank = flipped ? (9 - row) : row
         return BoardPosition(file: file, rank: rank)
     }
 }
 
-// MARK: - 雕花竹木棋盘底图视图（board_bamboo）
+// MARK: - 浅色雕花竹木棋盘底图视图（board_bamboo）
 
 private struct BambooBoardCanvas: View {
     let metrics: BoardMetrics
@@ -328,14 +323,13 @@ private struct BambooBoardCanvas: View {
         Image("board_bamboo")
             .resizable()
             .interpolation(.high)
-            .aspectRatio(contentMode: .fill)
             .frame(width: metrics.boardWidth, height: metrics.boardHeight)
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .stroke(XiangqiTheme.boardOuterGroove.opacity(0.45), lineWidth: 1.0)
+                    .stroke(XiangqiTheme.boardOuterGroove.opacity(0.35), lineWidth: 0.9)
             )
-            .shadow(color: Color(red: 0.36, green: 0.24, blue: 0.10).opacity(0.24), radius: 10, x: 0, y: 5)
+            .shadow(color: Color(red: 0.36, green: 0.24, blue: 0.10).opacity(0.22), radius: 9, x: 0, y: 4)
     }
 }
 

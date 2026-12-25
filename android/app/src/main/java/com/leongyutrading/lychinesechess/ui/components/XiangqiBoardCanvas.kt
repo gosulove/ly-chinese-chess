@@ -54,7 +54,6 @@ import com.leongyutrading.lychinesechess.core.model.ChessMove
 import com.leongyutrading.lychinesechess.core.model.Piece
 import com.leongyutrading.lychinesechess.core.model.PieceColor
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -343,6 +342,10 @@ private class BoardGeom(canvasWidth: Float, canvasHeight: Float) {
     val boardHeight: Float
     val originX: Float
     val originY: Float
+    val gridLeft: Float
+    val gridTop: Float
+    val cellWidth: Float
+    val cellHeight: Float
     val cellSize: Float
     val pieceRadius: Float
 
@@ -355,13 +358,22 @@ private class BoardGeom(canvasWidth: Float, canvasHeight: Float) {
         originX = (canvasWidth - fittedW) * 0.5f
         originY = (canvasHeight - fittedH) * 0.5f
 
-        cellSize = fittedW * CELL_WIDTH_FRAC
-        pieceRadius = cellSize * 0.48f
+        val left = originX + fittedW * GRID_LEFT_FRAC
+        val right = originX + fittedW * GRID_RIGHT_FRAC
+        val top = originY + fittedH * GRID_TOP_FRAC
+        val bottom = originY + fittedH * GRID_BOTTOM_FRAC
+
+        gridLeft = left
+        gridTop = top
+        cellWidth = (right - left) / 8f
+        cellHeight = (bottom - top) / 9f
+        cellSize = minOf(cellWidth, cellHeight)
+        pieceRadius = cellSize * 0.47f
     }
 
-    fun xForDisplayCol(col: Int): Float = originX + COL_FRACS[col.coerceIn(0, 8)] * boardWidth
+    fun xForDisplayCol(col: Int): Float = gridLeft + col * cellWidth
 
-    fun yForDisplayRow(row: Int): Float = originY + ROW_FRACS[row.coerceIn(0, 9)] * boardHeight
+    fun yForDisplayRow(row: Int): Float = gridTop + row * cellHeight
 
     fun point(pos: BoardPos, flipped: Boolean): Offset {
         val col = if (flipped) 8 - pos.col else pos.col
@@ -370,43 +382,26 @@ private class BoardGeom(canvasWidth: Float, canvasHeight: Float) {
     }
 
     fun nearestPos(pt: Offset, flipped: Boolean, maxDistFactor: Float): BoardPos? {
-        var bestCol = -1
-        var bestRow = -1
-        var bestDist = Float.MAX_VALUE
-        val threshold = cellSize * maxDistFactor
+        val col = ((pt.x - gridLeft) / cellWidth).roundToInt()
+        val row = ((pt.y - gridTop) / cellHeight).roundToInt()
+        if (col !in 0..8 || row !in 0..9) return null
 
-        for (col in 0..8) {
-            val cx = xForDisplayCol(col)
-            val dx = pt.x - cx
-            if (abs(dx) > threshold) continue
-            for (row in 0..9) {
-                val cy = yForDisplayRow(row)
-                val d = hypot(dx, pt.y - cy)
-                if (d < bestDist) {
-                    bestDist = d
-                    bestCol = col
-                    bestRow = row
-                }
-            }
-        }
-        if (bestCol < 0 || bestRow < 0 || bestDist > threshold) return null
+        val dist = hypot(pt.x - xForDisplayCol(col), pt.y - yForDisplayRow(row))
+        if (dist > cellSize * maxDistFactor) return null
 
-        val actualCol = if (flipped) 8 - bestCol else bestCol
-        val actualRow = if (flipped) 9 - bestRow else bestRow
+        val actualCol = if (flipped) 8 - col else col
+        val actualRow = if (flipped) 9 - row else row
         return BoardPos(row = actualRow, col = actualCol)
     }
 
     companion object {
-        const val BOARD_ASPECT_RATIO = 672f / 790f
-        val COL_FRACS = floatArrayOf(
-            0.089286f, 0.191964f, 0.294643f, 0.395833f, 0.498512f,
-            0.601190f, 0.702381f, 0.805060f, 0.907738f
-        )
-        val ROW_FRACS = floatArrayOf(
-            0.081013f, 0.169620f, 0.256962f, 0.345570f, 0.432911f,
-            0.564557f, 0.651899f, 0.740506f, 0.827848f, 0.915190f
-        )
-        const val CELL_WIDTH_FRAC = (0.907738f - 0.089286f) / 8f
+        /** 新浅色雕花竹木底图 board_bamboo.png 精确宽高比（671 × 754） */
+        const val BOARD_ASPECT_RATIO = 671f / 754f
+        /** 底图 9×10 标准刻线区域的归一化四边内边距（相邻行与河界垂直间距完全相等） */
+        const val GRID_LEFT_FRAC = 60f / 671f
+        const val GRID_RIGHT_FRAC = 610f / 671f
+        const val GRID_TOP_FRAC = 63f / 754f
+        const val GRID_BOTTOM_FRAC = 688f / 754f
     }
 }
 

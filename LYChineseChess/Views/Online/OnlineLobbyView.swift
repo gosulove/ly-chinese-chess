@@ -259,7 +259,7 @@ public struct OnlineLobbyView: View {
         title: String,
         options: [Int],
         selectedValue: Int,
-        labelFor: (Int) -> String,
+        labelFor: @escaping (Int) -> String,
         onSelect: @escaping (Int) -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {

@@ -42,10 +42,10 @@ public struct GameView: View {
                 aiTopCard
                     .padding(.horizontal, 14)
 
-                // 居中的标准 9×10 中国象棋竹木棋盘（最小边距以最大化横向占比）
+                // 居中的标准 9×10 中国象棋竹木棋盘（极窄边距以最大化横向占比）
                 ZStack {
                     XiangqiBoardView(viewModel: viewModel)
-                        .padding(.horizontal, 3)
+                        .padding(.horizontal, 2)
 
                     // 轻量「将军！」文字浮层提示
                     if viewModel.showCheckBanner {
@@ -71,18 +71,42 @@ public struct GameView: View {
                 }
                 .frame(maxHeight: .infinity)
 
-                // 下方：玩家昵称卡片 + 轮次提示 + 轻量局面评估条 + 工具栏
-                VStack(spacing: 7) {
+                // 下方：玩家昵称卡片 + 轮次/僵持轻提示 + 轻量局面评估条 + 工具栏
+                VStack(spacing: 6) {
                     playerBottomCard
                     turnIndicatorRow
+                    if viewModel.showStalemateDrawHint {
+                        stalemateHintPill
+                    }
                     evaluationBarRow
                     bottomToolbar
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 8)
             }
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            // 轻量顶部状态 Toast（如「AI 拒绝求和」）
+            if let toast = viewModel.toastMessage {
+                VStack {
+                    Text(toast)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(XiangqiTheme.inkPrimary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(
+                            Capsule()
+                                .fill(XiangqiTheme.cardBackground)
+                                .overlay(Capsule().stroke(XiangqiTheme.cardSelectedBorder, lineWidth: 1.2))
+                                .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 4)
+                        )
+                        .padding(.top, 56)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
+            }
 
             // 屏幕正中央醒目「绝杀」印章动效（停留 3 秒后弹出结算浮层）
             if viewModel.showCheckmateBanner {
@@ -338,6 +362,26 @@ public struct GameView: View {
         }
     }
 
+    private var stalemateHintPill: some View {
+        Button {
+            viewModel.offerDraw()
+        } label: {
+            Text("已连续多步无吃子，点击可求和或继续对弈")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(XiangqiTheme.boardLineColor)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .background(
+                    Capsule()
+                        .fill(XiangqiTheme.cardSelectedFill)
+                        .overlay(Capsule().stroke(XiangqiTheme.cardSelectedBorder.opacity(0.7), lineWidth: 1))
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!viewModel.canOfferDraw)
+    }
+
     private var evaluationBarRow: some View {
         HStack(spacing: 10) {
             GeometryReader { geo in
@@ -377,10 +421,10 @@ public struct GameView: View {
         }
     }
 
-    // MARK: - 底部极简工具栏（悔棋 / 提示 / 新局 / 认输）
+    // MARK: - 底部工具栏（悔棋 / 提示 / 求和 / 新局 / 认输）
 
     private var bottomToolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             GameToolbarButton(
                 title: "悔棋",
                 systemImage: "arrow.uturn.backward",
@@ -390,11 +434,19 @@ public struct GameView: View {
             }
 
             GameToolbarButton(
-                title: viewModel.isHintComputing ? "计算中" : "提示",
+                title: viewModel.isHintComputing ? "计算" : "提示",
                 systemImage: "lightbulb",
                 isEnabled: viewModel.canRequestHint
             ) {
                 viewModel.requestHint()
+            }
+
+            GameToolbarButton(
+                title: "求和",
+                systemImage: "hands.clap",
+                isEnabled: viewModel.canOfferDraw
+            ) {
+                viewModel.offerDraw()
             }
 
             GameToolbarButton(
@@ -429,11 +481,13 @@ private struct GameToolbarButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
+            HStack(spacing: 3.5) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: .medium))
                 Text(title)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(isEnabled ? XiangqiTheme.inkPrimary : XiangqiTheme.inkTertiary.opacity(0.65))
             .frame(maxWidth: .infinity)

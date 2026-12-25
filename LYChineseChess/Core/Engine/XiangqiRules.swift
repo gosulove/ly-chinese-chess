@@ -200,6 +200,54 @@ public enum XiangqiRules {
         legalMoves(from: from, in: board).first { $0.to == to }
     }
 
+    /// 检测长将违规方（同一方在重复局面循环中连续将军达到 minOccurrences 次时，禁止判和，判将军方长将违规负）
+    public static func perpetualCheckLoser(in board: XiangqiBoard, minOccurrences: Int = 3) -> PieceColor? {
+        let hashes = board.positionHashHistory
+        let checks = board.checkHistory
+        let n = hashes.count
+        guard n >= 5, checks.count == n else { return nil }
+
+        let currentHash = board.zobristHash
+        var matchIndices: [Int] = []
+        for i in 0..<n where hashes[i] == currentHash {
+            matchIndices.append(i)
+        }
+        guard matchIndices.count >= minOccurrences else { return nil }
+
+        let lastIdx = n - 1
+        let startIdx = matchIndices[matchIndices.count - minOccurrences]
+        guard startIdx < lastIdx else { return nil }
+
+        let lastMover = board.sideToMove.opposite
+        let currentSide = board.sideToMove
+
+        var lastMoverMoves = 0
+        var lastMoverAllChecks = true
+        var currentSideMoves = 0
+        var currentSideAllChecks = true
+
+        for k in (startIdx + 1)...lastIdx {
+            if (lastIdx - k) % 2 == 0 {
+                lastMoverMoves += 1
+                if !checks[k] { lastMoverAllChecks = false }
+            } else {
+                currentSideMoves += 1
+                if !checks[k] { currentSideAllChecks = false }
+            }
+        }
+
+        let lastMoverPerpetual = lastMoverMoves > 0 && lastMoverAllChecks
+        let currentSidePerpetual = currentSideMoves > 0 && currentSideAllChecks
+
+        if lastMoverPerpetual && !currentSidePerpetual {
+            return lastMover
+        }
+        if currentSidePerpetual && !lastMoverPerpetual {
+            return currentSide
+        }
+        return nil
+    }
+
     /// 评估当前局面的终局/将军状态
     public static func evaluateStatus(for board: XiangqiBoard) -> GameStatus {
         let currentSide = board.sideToMove
@@ -215,17 +263,20 @@ public enum XiangqiRules {
             }
         }
 
-        // 简单重复局面判和（三次重复）
+        // 三次重复局面：先严格区分「长将违规判负」与纯「重复局面和棋」
         if board.currentPositionRepetitionCount() >= 3 {
+            if let violator = perpetualCheckLoser(in: board, minOccurrences: 3) {
+                return .finished(winner: violator.opposite, reason: .perpetualCheckLoss)
+            }
             return .finished(winner: nil, reason: .repetitionDraw)
         }
 
-        // 自然限着（60 回合即 120 步无吃子判和）
+        // 自然限着（60 回合即 120 步无吃子自动判和）
         if board.halfMoveClock >= 120 {
             return .finished(winner: nil, reason: .sixtyMoveDraw)
         }
 
-        // 双方均无车马炮兵卒进攻子力判和
+        // 死局自动判和：双方均无车、马、炮及过河兵/卒等有效进攻子力
         if board.attackingPieceCount == 0 {
             return .finished(winner: nil, reason: .insufficientMaterialDraw)
         }

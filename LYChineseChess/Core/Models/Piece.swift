@@ -111,4 +111,24 @@ public struct Piece: Equatable, Hashable, Codable, Sendable {
     public var zobristPieceIndex: Int {
         (color == .red ? 0 : 7) + type.hashIndex
     }
+
+    /// 对应 Assets.xcassets 中的高清 2.5D 实木棋子切图名
+    public var assetName: String {
+        switch (color, type) {
+        case (.red, .general):   return "piece_red_shuai"
+        case (.red, .advisor):   return "piece_red_shi"
+        case (.red, .elephant):  return "piece_red_xiang"
+        case (.red, .chariot):   return "piece_red_che"
+        case (.red, .horse):     return "piece_red_ma"
+        case (.red, .cannon):    return "piece_red_pao"
+        case (.red, .pawn):      return "piece_red_bing"
+        case (.black, .general): return "piece_black_jiang"
+        case (.black, .advisor): return "piece_black_shi"
+        case (.black, .elephant):return "piece_black_xiang"
+        case (.black, .chariot): return "piece_black_che"
+        case (.black, .horse):   return "piece_black_ma"
+        case (.black, .cannon):  return "piece_black_pao"
+        case (.black, .pawn):    return "piece_black_zu"
+        }
+    }
 }

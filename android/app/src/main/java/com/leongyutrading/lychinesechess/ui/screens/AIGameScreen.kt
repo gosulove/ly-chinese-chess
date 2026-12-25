@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Person
@@ -163,13 +164,13 @@ fun AIGameScreen(
                     )
                 }
 
-                // 居中 9×10 放大版竹木棋盘（左右仅留 3dp，最大化横向占比）
+                // 居中 9×10 放大版竹木棋盘（左右仅留 2dp，最大化横向占比）
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 3.dp)
+                        .padding(horizontal = 2.dp)
                 ) {
                     XiangqiBoardCanvas(
                         squares = uiState.squares,
@@ -209,10 +210,10 @@ fun AIGameScreen(
                 }
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
+                        .padding(horizontal = 12.dp)
                 ) {
                     // 下方：玩家信息卡
                     val isPlayerTurn = !uiState.status.isFinished && uiState.sideToMove == uiState.playerSide
@@ -227,7 +228,7 @@ fun AIGameScreen(
                         isBot = false
                     )
 
-                    // 轮次提示与轻量评估条
+                    // 轮次提示与轻量僵持求和提示
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
@@ -253,6 +254,27 @@ fun AIGameScreen(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (uiState.status is GameStatus.Check) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
+                            )
+                        }
+                    }
+
+                    if (uiState.showStalemateDrawHint) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.CardSelectedFill)
+                                .border(1.dp, XiangqiColors.CardSelectedBorder.copy(alpha = 0.7f), RoundedCornerShape(50))
+                                .clickable(enabled = uiState.canOfferDraw) { controller.offerDraw() }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "已连续多步无吃子，点击可求和或继续对弈",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = XiangqiColors.BoardLine
                             )
                         }
                     }
@@ -293,13 +315,14 @@ fun AIGameScreen(
                         )
                     }
 
-                    // 底部四键工具栏：悔棋 / 提示 / 新局 / 认输
+                    // 底部五键工具栏：悔棋 / 提示 / 求和 / 新局 / 认输
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         GameToolButton("悔棋", Icons.AutoMirrored.Filled.Undo, uiState.canUndo, { controller.undoMove() }, Modifier.weight(1f))
-                        GameToolButton(if (uiState.isHintComputing) "计算中" else "提示", Icons.Filled.Lightbulb, uiState.canRequestHint, { controller.requestHint() }, Modifier.weight(1f))
+                        GameToolButton(if (uiState.isHintComputing) "计算" else "提示", Icons.Filled.Lightbulb, uiState.canRequestHint, { controller.requestHint() }, Modifier.weight(1f))
+                        GameToolButton("求和", Icons.Filled.Handshake, uiState.canOfferDraw, { controller.offerDraw() }, Modifier.weight(1f))
                         GameToolButton("新局", Icons.Filled.Refresh, true, {
                             if (uiState.hasPlayerMadeMove && !uiState.status.isFinished) {
                                 showNewGameConfirm = true
@@ -310,6 +333,30 @@ fun AIGameScreen(
                         GameToolButton("认输", Icons.Filled.Flag, !uiState.status.isFinished, { showResignConfirm = true }, Modifier.weight(1f))
                     }
                 }
+            }
+        }
+
+        // 顶部轻量 Toast（如「AI 拒绝求和」）
+        if (!uiState.toastMessage.isNullOrEmpty()) {
+            Box(
+                contentAlignment = Alignment.TopCenter,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 56.dp, start = 20.dp, end = 20.dp)
+            ) {
+                Text(
+                    text = uiState.toastMessage,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = XiangqiColors.InkPrimary,
+                    modifier = Modifier
+                        .shadow(6.dp, RoundedCornerShape(50))
+                        .clip(RoundedCornerShape(50))
+                        .background(XiangqiColors.CardBg)
+                        .border(1.2.dp, XiangqiColors.CardSelectedBorder, RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                )
             }
         }
 
@@ -393,7 +440,10 @@ internal fun PlayerStatusCard(
     timerText: String,
     isActive: Boolean,
     isLoading: Boolean,
-    isBot: Boolean
+    isBot: Boolean,
+    stepTimerText: String? = null,
+    timerUrgent: Boolean = false,
+    stepTimerUrgent: Boolean = false
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -448,13 +498,28 @@ internal fun PlayerStatusCard(
                 color = if (subtitleHighlight) XiangqiColors.Vermilion else XiangqiColors.InkSecondary
             )
         }
-        Text(
-            text = timerText,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            color = XiangqiColors.InkPrimary
-        )
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = timerText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                color = if (timerUrgent) XiangqiColors.Vermilion else XiangqiColors.InkPrimary
+            )
+            if (!stepTimerText.isNullOrEmpty()) {
+                Text(
+                    text = stepTimerText,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (stepTimerUrgent) XiangqiColors.Vermilion else XiangqiColors.BoardLine,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (stepTimerUrgent) XiangqiColors.LossBadgeFill else XiangqiColors.ParchmentTint)
+                        .padding(horizontal = 7.dp, vertical = 1.dp)
+                )
+            }
+        }
     }
 }
 
@@ -475,11 +540,11 @@ internal fun GameToolButton(
             .background(XiangqiColors.CardBg)
             .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(11.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp)
+            .padding(vertical = 10.dp, horizontal = 3.dp)
     ) {
-        Icon(icon, contentDescription = null, tint = XiangqiColors.InkPrimary, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = XiangqiColors.InkPrimary, maxLines = 1)
+        Icon(icon, contentDescription = null, tint = XiangqiColors.InkPrimary, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = XiangqiColors.InkPrimary, maxLines = 1)
     }
 }
 

@@ -25,13 +25,24 @@ enum class OnlineConnectionState {
 sealed class OnlineServerEvent {
     data object Connected : OnlineServerEvent()
     data class Disconnected(val reason: String?) : OnlineServerEvent()
-    data class RoomCreated(val room: String) : OnlineServerEvent()
+    data class RoomCreated(
+        val room: String,
+        val totalTimeSeconds: Int? = null,
+        val moveTimeSeconds: Int? = null
+    ) : OnlineServerEvent()
+    data class RoomJoined(
+        val room: String?,
+        val totalTimeSeconds: Int? = null,
+        val moveTimeSeconds: Int? = null
+    ) : OnlineServerEvent()
     data class OpponentJoined(val name: String?) : OnlineServerEvent()
     data class GameStart(
         val room: String?,
         val redName: String,
         val blackName: String,
-        val assignedSide: PieceColor?
+        val assignedSide: PieceColor?,
+        val totalTimeSeconds: Int? = null,
+        val moveTimeSeconds: Int? = null
     ) : OnlineServerEvent()
     data class RemoteMove(val from: BoardPos, val to: BoardPos) : OnlineServerEvent()
     data object UndoRequest : OnlineServerEvent()
@@ -39,6 +50,7 @@ sealed class OnlineServerEvent {
     data object DrawRequest : OnlineServerEvent()
     data class DrawResponse(val accepted: Boolean) : OnlineServerEvent()
     data object OpponentResigned : OnlineServerEvent()
+    data class OpponentTimeout(val loserSide: PieceColor?) : OnlineServerEvent()
     data object RematchRequest : OnlineServerEvent()
     data object RematchAccept : OnlineServerEvent()
     data object OpponentLeft : OnlineServerEvent()
@@ -127,16 +139,31 @@ class OnlineChessClient(
         }
     }
 
-    fun createRoom(playerName: String, roomCode: String? = null) {
+    fun createRoom(
+        playerName: String,
+        roomCode: String? = null,
+        totalTimeSeconds: Int? = null,
+        moveTimeSeconds: Int? = null
+    ) {
         val obj = JSONObject().put("type", "create_room").put("name", playerName)
         if (!roomCode.isNullOrEmpty()) {
             obj.put("room", roomCode)
+        }
+        if (totalTimeSeconds != null) {
+            obj.put("totalTimeSeconds", totalTimeSeconds)
+        }
+        if (moveTimeSeconds != null) {
+            obj.put("moveTimeSeconds", moveTimeSeconds)
         }
         send(obj)
     }
 
     fun cancelRoom() {
         send(JSONObject().put("type", "cancel_room"))
+    }
+
+    fun sendTimeout() {
+        send(JSONObject().put("type", "timeout"))
     }
 
     fun joinRoom(roomCode: String, playerName: String) {
@@ -194,6 +221,15 @@ class OnlineChessClient(
         }
     }
 
+    private fun optNullableInt(obj: JSONObject, vararg keys: String): Int? {
+        for (k in keys) {
+            if (obj.has(k) && !obj.isNull(k)) {
+                return obj.optInt(k)
+            }
+        }
+        return null
+    }
+
     private fun parseMessage(text: String) {
         try {
             val obj = JSONObject(text)
@@ -203,7 +239,15 @@ class OnlineChessClient(
                     val room = obj.optString("room")
                         .ifEmpty { obj.optString("roomId") }
                         .ifEmpty { obj.optString("code") }
-                    if (room.isNotEmpty()) dispatch(OnlineServerEvent.RoomCreated(room))
+                    val totalTime = optNullableInt(obj, "totalTimeSeconds", "total_time_seconds")
+                    val moveTime = optNullableInt(obj, "moveTimeSeconds", "move_time_seconds")
+                    if (room.isNotEmpty()) dispatch(OnlineServerEvent.RoomCreated(room, totalTime, moveTime))
+                }
+                "room_joined" -> {
+                    val room = obj.optString("room").ifEmpty { obj.optString("roomId") }.ifEmpty { null }
+                    val totalTime = optNullableInt(obj, "totalTimeSeconds", "total_time_seconds")
+                    val moveTime = optNullableInt(obj, "moveTimeSeconds", "move_time_seconds")
+                    dispatch(OnlineServerEvent.RoomJoined(room, totalTime, moveTime))
                 }
                 "opponent_joined" -> {
                     val name = obj.optString("name")
@@ -225,7 +269,9 @@ class OnlineChessClient(
                         "black" -> PieceColor.BLACK
                         else -> null
                     }
-                    dispatch(OnlineServerEvent.GameStart(room, redName, blackName, assignedSide))
+                    val totalTime = optNullableInt(obj, "totalTimeSeconds", "total_time_seconds")
+                    val moveTime = optNullableInt(obj, "moveTimeSeconds", "move_time_seconds")
+                    dispatch(OnlineServerEvent.GameStart(room, redName, blackName, assignedSide, totalTime, moveTime))
                 }
                 "move" -> {
                     val fromArr = obj.optJSONArray("from")
@@ -243,6 +289,15 @@ class OnlineChessClient(
                 "draw_request" -> dispatch(OnlineServerEvent.DrawRequest)
                 "draw_response" -> dispatch(OnlineServerEvent.DrawResponse(obj.optBoolean("accepted", false)))
                 "resign" -> dispatch(OnlineServerEvent.OpponentResigned)
+                "timeout" -> {
+                    val loserStr = obj.optString("loser").ifEmpty { obj.optString("side") }.lowercase()
+                    val loserSide = when (loserStr) {
+                        "red" -> PieceColor.RED
+                        "black" -> PieceColor.BLACK
+                        else -> null
+                    }
+                    dispatch(OnlineServerEvent.OpponentTimeout(loserSide))
+                }
                 "rematch_request" -> dispatch(OnlineServerEvent.RematchRequest)
                 "rematch_accept" -> dispatch(OnlineServerEvent.RematchAccept)
                 "opponent_left" -> dispatch(OnlineServerEvent.OpponentLeft)

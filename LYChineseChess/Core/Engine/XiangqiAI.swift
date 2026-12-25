@@ -269,11 +269,15 @@ public final class XiangqiAI: Sendable {
                 return ranked[0]
             }
 
+            // 过滤掉会直接触发长将违规判负或立即被杀的候选着法（若存在其它安全走法）
+            let safeRanked = ranked.filter { $0.score > -XiangqiAI.mateScore + 500 }
+            let effectiveRanked = safeRanked.isEmpty ? ranked : safeRanked
+
             switch difficulty {
             case .easy:
                 // 初级：从前 4~5 个候选走法中按权重随机挑选（约 20% 概率漏防/失误）
-                let topCount = min(5, ranked.count)
-                let pool = Array(ranked.prefix(topCount))
+                let topCount = min(5, effectiveRanked.count)
+                let pool = Array(effectiveRanked.prefix(topCount))
                 let blunderRoll = Double.random(in: 0..<1)
                 if blunderRoll < 0.20 && pool.count >= 3 {
                     // 约 20% 概率落到第 3~5 候选着法，模拟入门新手偶发漏防
@@ -293,13 +297,13 @@ public final class XiangqiAI: Sendable {
 
             case .medium:
                 // 中级：从前 2 个候选走法中挑选（若第 2 步差距过大导致直接送杀则保留第 1 步）
-                if ranked.count >= 2 && (ranked[0].score - ranked[1].score) <= 120 {
-                    return Bool.random() ? ranked[0] : ranked[1]
+                if effectiveRanked.count >= 2 && (effectiveRanked[0].score - effectiveRanked[1].score) <= 120 {
+                    return Bool.random() ? effectiveRanked[0] : effectiveRanked[1]
                 }
-                return ranked[0]
+                return effectiveRanked[0]
 
             case .hard:
-                return ranked[0]
+                return effectiveRanked[0]
             }
         }
 
@@ -318,8 +322,13 @@ public final class XiangqiAI: Sendable {
                 return 0
             }
 
-            // 搜索树内重复局面直接按和棋微负处理，避免长捉/无意义重复
+            // 搜索树内重复局面检测：严禁 AI 劣势时刷长将逃败，长将方直接按判负重罚
             if ply > 0 && board.currentPositionRepetitionCount() >= 2 {
+                if let violator = XiangqiRules.perpetualCheckLoser(in: board, minOccurrences: 2) {
+                    return (violator == board.sideToMove)
+                        ? (-XiangqiAI.mateScore + ply + 50)
+                        : (XiangqiAI.mateScore - ply - 50)
+                }
                 return -20
             }
 

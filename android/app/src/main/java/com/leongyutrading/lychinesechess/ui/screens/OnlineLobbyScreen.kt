@@ -52,8 +52,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leongyutrading.lychinesechess.core.model.OnlineTimeControl
 import com.leongyutrading.lychinesechess.core.model.PieceColor
 import com.leongyutrading.lychinesechess.core.service.OnlineConnectionState
 import com.leongyutrading.lychinesechess.ui.theme.ChineseFramedCard
@@ -166,7 +168,33 @@ fun OnlineLobbyScreen(
                             Icon(Icons.Filled.GridView, contentDescription = null, tint = XiangqiColors.Vermilion, modifier = Modifier.size(20.dp))
                             Text("创建房间", fontSize = 20.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, color = XiangqiColors.InkPrimary)
                         }
-                        Text("生成 4 位房间号，执红先手等待好友加入", fontSize = 13.5.sp, color = XiangqiColors.InkSecondary)
+                        Text("自定义局时与步时，执红先手等待好友加入", fontSize = 13.5.sp, color = XiangqiColors.InkSecondary)
+
+                        // 局时（总时间）与步时（每步）紧凑胶囊单选
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(XiangqiColors.ParchmentTint.copy(alpha = 0.85f))
+                                .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(13.dp))
+                                .padding(horizontal = 11.dp, vertical = 10.dp)
+                        ) {
+                            TimeControlSelectorRow(
+                                title = "局时（总时间）",
+                                options = OnlineTimeControl.TOTAL_PRESETS,
+                                selectedValue = uiState.selectedTimeControl.totalTimeSeconds,
+                                labelFor = OnlineTimeControl::totalLabel,
+                                onSelect = controller::selectTotalTime
+                            )
+                            TimeControlSelectorRow(
+                                title = "步时（每步）",
+                                options = OnlineTimeControl.MOVE_PRESETS,
+                                selectedValue = uiState.selectedTimeControl.moveTimeSeconds,
+                                labelFor = OnlineTimeControl::moveLabel,
+                                onSelect = controller::selectMoveTime
+                            )
+                        }
 
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -320,6 +348,55 @@ fun OnlineLobbyScreen(
                 ) {
                     Icon(Icons.Filled.Devices, contentDescription = null, tint = XiangqiColors.InkTertiary, modifier = Modifier.size(15.dp))
                     Text("支持 iOS 与 Android 跨平台实时对战", fontSize = 12.5.sp, color = XiangqiColors.InkSecondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimeControlSelectorRow(
+    title: String,
+    options: List<Int>,
+    selectedValue: Int,
+    labelFor: (Int) -> String,
+    onSelect: (Int) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = XiangqiColors.InkSecondary
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            options.forEach { option ->
+                val isSelected = option == selectedValue
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isSelected) XiangqiColors.Vermilion else XiangqiColors.CardBg)
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) XiangqiColors.VermilionDark else XiangqiColors.CardBorder,
+                            shape = RoundedCornerShape(50)
+                        )
+                        .clickable { onSelect(option) }
+                        .padding(horizontal = 2.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = labelFor(option),
+                        fontSize = 11.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) Color.White else XiangqiColors.InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

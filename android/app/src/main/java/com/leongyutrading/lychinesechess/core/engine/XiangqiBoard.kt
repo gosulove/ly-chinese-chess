@@ -25,7 +25,8 @@ class XiangqiBoard private constructor(
     var redGeneralIndex: Int,
     var blackGeneralIndex: Int,
     val history: MutableList<MoveUndoRecord>,
-    val positionHashHistory: MutableList<Long>
+    val positionHashHistory: MutableList<Long>,
+    val checkHistory: MutableList<Boolean>
 ) {
     constructor() : this(
         squares = arrayOfNulls(BoardPos.TOTAL_SQUARES),
@@ -36,7 +37,8 @@ class XiangqiBoard private constructor(
         redGeneralIndex = -1,
         blackGeneralIndex = -1,
         history = mutableListOf(),
-        positionHashHistory = mutableListOf()
+        positionHashHistory = mutableListOf(),
+        checkHistory = mutableListOf()
     ) {
         load(INITIAL_FEN)
     }
@@ -50,7 +52,8 @@ class XiangqiBoard private constructor(
         redGeneralIndex = redGeneralIndex,
         blackGeneralIndex = blackGeneralIndex,
         history = history.toMutableList(),
-        positionHashHistory = positionHashHistory.toMutableList()
+        positionHashHistory = positionHashHistory.toMutableList(),
+        checkHistory = checkHistory.toMutableList()
     )
 
     fun load(fen: String): Boolean {
@@ -97,6 +100,8 @@ class XiangqiBoard private constructor(
         zobristHash = computeFullHash()
         positionHashHistory.clear()
         positionHashHistory.add(zobristHash)
+        checkHistory.clear()
+        checkHistory.add(XiangqiRules.isInCheck(this, sideToMove))
         return true
     }
 
@@ -189,6 +194,7 @@ class XiangqiBoard private constructor(
         }
         sideToMove = sideToMove.opposite
         positionHashHistory.add(zobristHash)
+        checkHistory.add(XiangqiRules.isInCheck(this, sideToMove))
     }
 
     fun unmakeLastMove(): MoveUndoRecord? {
@@ -196,6 +202,9 @@ class XiangqiBoard private constructor(
         val record = history.removeAt(history.lastIndex)
         if (positionHashHistory.isNotEmpty()) {
             positionHashHistory.removeAt(positionHashHistory.lastIndex)
+        }
+        if (checkHistory.isNotEmpty()) {
+            checkHistory.removeAt(checkHistory.lastIndex)
         }
 
         squares[record.move.from.index] = record.movedPiece
@@ -224,10 +233,19 @@ class XiangqiBoard private constructor(
     val totalPieceCount: Int
         get() = squares.count { it != null }
 
+    /** 有效进攻子力数（车、马、炮及已过河的兵/卒；未过河兵/卒与将帅士象不计入） */
     val attackingPieceCount: Int
-        get() = squares.count { p ->
-            p != null && (p.type == PieceType.CHARIOT || p.type == PieceType.HORSE ||
-                p.type == PieceType.CANNON || p.type == PieceType.PAWN)
+        get() {
+            var count = 0
+            for (idx in 0 until BoardPos.TOTAL_SQUARES) {
+                val p = squares[idx] ?: continue
+                when (p.type) {
+                    PieceType.CHARIOT, PieceType.HORSE, PieceType.CANNON -> count++
+                    PieceType.PAWN -> if (BoardPos.fromIndex(idx).hasCrossedRiver(p.color)) count++
+                    PieceType.GENERAL, PieceType.ADVISOR, PieceType.ELEPHANT -> Unit
+                }
+            }
+            return count
         }
 
     val lastMove: ChessMove? get() = history.lastOrNull()?.move

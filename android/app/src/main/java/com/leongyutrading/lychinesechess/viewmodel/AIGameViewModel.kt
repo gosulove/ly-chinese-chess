@@ -47,10 +47,12 @@ data class AIGameUiState(
     val playerElapsedSeconds: Int = 0,
     val aiElapsedSeconds: Int = 0,
     val plyCount: Int = 0,
+    val halfMoveClock: Int = 0,
     val showCheckBanner: Boolean = false,
     val showCheckmateBanner: Boolean = false,
     val checkmateSubtitle: String = "",
     val activeCaptureEffect: CaptureEffectEvent? = null,
+    val toastMessage: String? = null,
     val showSettlementModal: Boolean = false,
     val settlementRecord: MatchRecord? = null
 ) {
@@ -61,6 +63,8 @@ data class AIGameUiState(
         get() = !isAIThinking && !status.isFinished &&
             (if (playerSide == PieceColor.RED) plyCount >= 2 else plyCount >= 3)
     val canRequestHint: Boolean get() = isPlayersTurn && !isHintComputing
+    val canOfferDraw: Boolean get() = !status.isFinished && !isAIThinking
+    val showStalemateDrawHint: Boolean get() = !status.isFinished && halfMoveClock >= 25
     val formattedEvalText: String get() = if (abs(evaluationScore) < 0.05) "0.0" else "%+.1f".format(evaluationScore)
     val turnStatusText: String
         get() = when (val st = status) {
@@ -84,6 +88,7 @@ class AIGameController(
     private var checkBannerJob: Job? = null
     private var checkmateRevealJob: Job? = null
     private var captureEffectJob: Job? = null
+    private var toastJob: Job? = null
     private var hasRecordedMatch = false
 
     private val _uiState = MutableStateFlow(AIGameUiState())
@@ -171,6 +176,7 @@ class AIGameController(
             isHintComputing = false,
             activeCaptureEffect = null,
             plyCount = board.plyCount,
+            halfMoveClock = board.halfMoveClock,
             evaluationScore = XiangqiEvaluator.displayScoreForRed(board),
             aiStatusLine = "已悔棋 · 等待走子"
         )
@@ -200,11 +206,37 @@ class AIGameController(
         }
     }
 
+    /**
+     * 玩家向 AI 发起求和：评估分接近 0（-0.5 ~ +0.5）且连续 15 回合以上无吃子或仅剩极少残子时同意，否则提示拒绝
+     */
+    fun offerDraw() {
+        val state = _uiState.value
+        if (!state.canOfferDraw) return
+        val evalBalanced = abs(state.evaluationScore) <= 0.5
+        val longNoCapture = board.halfMoveClock >= 30
+        val sparseEndgame = board.totalPieceCount <= 6
+        if (evalBalanced && (longNoCapture || sparseEndgame)) {
+            cancelTasks()
+            finishGame(winner = null, reason = GameEndReason.AGREED_DRAW)
+        } else {
+            showToast("AI 拒绝求和")
+        }
+    }
+
     fun resign() {
         val state = _uiState.value
         if (state.status.isFinished) return
         cancelTasks()
         finishGame(winner = state.aiSide, reason = GameEndReason.RESIGNATION)
+    }
+
+    private fun showToast(message: String) {
+        toastJob?.cancel()
+        _uiState.value = _uiState.value.copy(toastMessage = message)
+        toastJob = scope.launch {
+            delay(2400L)
+            _uiState.value = _uiState.value.copy(toastMessage = null)
+        }
     }
 
     fun dismissSettlement() {
@@ -234,6 +266,7 @@ class AIGameController(
             hintMove = null,
             isHintComputing = false,
             plyCount = board.plyCount,
+            halfMoveClock = board.halfMoveClock,
             evaluationScore = XiangqiEvaluator.displayScoreForRed(board)
         )
         if (captured != null) {
@@ -414,6 +447,7 @@ class AIGameController(
         checkBannerJob?.cancel()
         checkmateRevealJob?.cancel()
         captureEffectJob?.cancel()
+        toastJob?.cancel()
     }
 
     private fun playEffect(effect: SoundHapticManager.Effect) {

@@ -137,22 +137,27 @@ fun OnlineGameScreen(
                     PlayerStatusCard(
                         titlePrefix = "${uiState.opponentDisplayName} · ",
                         side = uiState.opponentSide,
-                        subtitle = if (uiState.opponentOnline) "连线正常" else "对方已离线",
+                        subtitle = if (uiState.opponentOnline) {
+                            if (uiState.activeTimeControl.hasTimeLimit) uiState.activeTimeControl.summaryText else "连线正常"
+                        } else "对方已离线",
                         subtitleHighlight = !uiState.opponentOnline,
-                        timerText = formatClock(uiState.opponentElapsedSeconds),
+                        timerText = uiState.formattedOpponentTime,
                         isActive = !uiState.status.isFinished && uiState.sideToMove == uiState.opponentSide,
                         isLoading = false,
-                        isBot = false
+                        isBot = false,
+                        stepTimerText = uiState.opponentStepTimeBadge,
+                        timerUrgent = uiState.isOpponentTotalTimeUrgent,
+                        stepTimerUrgent = uiState.isStepTimeUrgent
                     )
                 }
 
-                // 居中 9×10 放大版竹木棋盘（左右仅留 3dp，最大化横向占比）
+                // 居中 9×10 放大版竹木棋盘（左右仅留 2dp，最大化横向占比）
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 3.dp)
+                        .padding(horizontal = 2.dp)
                 ) {
                     XiangqiBoardCanvas(
                         squares = uiState.squares,
@@ -195,13 +200,51 @@ fun OnlineGameScreen(
                     PlayerStatusCard(
                         titlePrefix = "${uiState.myDisplayName} · ",
                         side = uiState.mySide,
-                        subtitle = "我方执${uiState.mySide.shortName} · 累计用时",
+                        subtitle = if (uiState.activeTimeControl.totalTimeSeconds > 0) {
+                            "我方执${uiState.mySide.shortName} · 局时倒计时"
+                        } else {
+                            "我方执${uiState.mySide.shortName} · 累计用时"
+                        },
                         subtitleHighlight = false,
-                        timerText = formatClock(uiState.myElapsedSeconds),
+                        timerText = uiState.formattedMyTime,
                         isActive = !uiState.status.isFinished && uiState.sideToMove == uiState.mySide,
                         isLoading = false,
-                        isBot = false
+                        isBot = false,
+                        stepTimerText = uiState.myStepTimeBadge,
+                        timerUrgent = uiState.isMyTotalTimeUrgent,
+                        stepTimerUrgent = uiState.isStepTimeUrgent
                     )
+
+                    // 连续 25 步无吃子僵持轻提示（点击可发起求和）
+                    if (uiState.showStalemateDrawHint) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.ParchmentTint)
+                                .border(1.dp, XiangqiColors.CardSelectedBorder.copy(alpha = 0.8f), RoundedCornerShape(50))
+                                .clickable(enabled = uiState.canRequestDraw) { controller.requestDraw() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Handshake,
+                                contentDescription = null,
+                                tint = XiangqiColors.Vermilion,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "已连续多步无吃子，点击可求和或继续对弈",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = XiangqiColors.InkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
                     // 轮次提示（好友切磋无局势评估条与提示）
                     Row(

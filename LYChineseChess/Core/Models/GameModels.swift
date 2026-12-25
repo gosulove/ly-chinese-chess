@@ -81,26 +81,66 @@ public enum PlayerMatchResult: String, Codable, Sendable {
 
 /// 对局终局原因
 public enum GameEndReason: String, Codable, Sendable {
-    case checkmate       // 绝杀
-    case stalemate       // 困毙（象棋中无合法走子判负）
-    case repetitionDraw  // 三次重复局面判和
-    case sixtyMoveDraw   // 六十回合无吃子判和
+    case checkmate                // 绝杀
+    case stalemate                // 困毙（象棋中无合法走子判负）
+    case perpetualCheckLoss       // 长将违规判负
+    case timeout                  // 超时判负
+    case repetitionDraw           // 三次重复局面判和
+    case sixtyMoveDraw            // 六十回合无吃子判和
     case insufficientMaterialDraw // 双方无攻杀子力判和
-    case resignation     // 认输
-    case agreedDraw      // 协议求和（好友切磋）
-    case opponentLeft    // 对手离开房间（好友切磋）
+    case resignation              // 认输
+    case agreedDraw               // 协议求和
+    case opponentLeft             // 对手离开房间（好友切磋）
 
     public var title: String {
         switch self {
-        case .checkmate:               return "绝杀"
-        case .stalemate:               return "困毙"
-        case .repetitionDraw:          return "重复局面和棋"
-        case .sixtyMoveDraw:           return "自然限着和棋"
-        case .insufficientMaterialDraw:return "无子可杀和棋"
-        case .resignation:             return "认输"
-        case .agreedDraw:              return "协议求和"
-        case .opponentLeft:            return "对手已离席"
+        case .checkmate:                return "绝杀"
+        case .stalemate:                return "困毙"
+        case .perpetualCheckLoss:       return "长将违规 · 判负"
+        case .timeout:                  return "超时判负"
+        case .repetitionDraw:           return "重复局面和棋"
+        case .sixtyMoveDraw:            return "自然限着 · 和棋"
+        case .insufficientMaterialDraw: return "死局无攻子 · 和棋"
+        case .resignation:              return "认输"
+        case .agreedDraw:               return "协议求和"
+        case .opponentLeft:             return "对手已离席"
         }
+    }
+}
+
+/// 好友切磋自定义局时与步时配置（0 表示不限时）
+public struct OnlineTimeControl: Equatable, Hashable, Codable, Sendable {
+    public var totalTimeSeconds: Int
+    public var moveTimeSeconds: Int
+
+    public static let totalPresets: [Int] = [0, 300, 600, 900, 1200]
+    public static let movePresets: [Int] = [0, 30, 60, 90, 120]
+    public static let `default` = OnlineTimeControl(totalTimeSeconds: 600, moveTimeSeconds: 60)
+
+    public init(totalTimeSeconds: Int = 600, moveTimeSeconds: Int = 60) {
+        self.totalTimeSeconds = max(0, totalTimeSeconds)
+        self.moveTimeSeconds = max(0, moveTimeSeconds)
+    }
+
+    public var hasTimeLimit: Bool {
+        totalTimeSeconds > 0 || moveTimeSeconds > 0
+    }
+
+    public static func totalLabel(for seconds: Int) -> String {
+        seconds <= 0 ? "不限时" : "\(seconds / 60)分"
+    }
+
+    public static func moveLabel(for seconds: Int) -> String {
+        seconds <= 0 ? "不限时" : "\(seconds)秒"
+    }
+
+    public var summaryText: String {
+        if totalTimeSeconds <= 0 && moveTimeSeconds <= 0 {
+            return "不限时对局"
+        }
+        let totalStr = totalTimeSeconds <= 0 ? "不限局时" : "\(totalTimeSeconds / 60)分钟"
+        let moveStr = moveTimeSeconds <= 0 ? "不限步时" : "步时\(moveTimeSeconds)秒"
+        return "\(totalStr) · \(moveStr)"
     }
 }
 

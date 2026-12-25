@@ -28,6 +28,7 @@ public final class GameViewModel: ObservableObject {
     @Published public var showCheckmateBanner: Bool = false
     @Published public private(set) var checkmateSubtitle: String = ""
     @Published public private(set) var activeCaptureEffect: CaptureEffectEvent?
+    @Published public var toastMessage: String?
     @Published public var showSettlementOverlay: Bool = false
     @Published public private(set) var latestMatchRecord: MatchRecord?
 
@@ -44,6 +45,7 @@ public final class GameViewModel: ObservableObject {
     private var checkBannerTask: Task<Void, Never>?
     private var checkmateRevealTask: Task<Void, Never>?
     private var captureEffectTask: Task<Void, Never>?
+    private var toastTask: Task<Void, Never>?
     private var hasRecordedCurrentMatch: Bool = false
 
     public init(
@@ -70,6 +72,7 @@ public final class GameViewModel: ObservableObject {
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
         captureEffectTask?.cancel()
+        toastTask?.cancel()
     }
 
     // MARK: - 计算属性
@@ -99,6 +102,15 @@ public final class GameViewModel: ObservableObject {
 
     public var canRequestHint: Bool {
         isPlayersTurn && !isHintComputing
+    }
+
+    public var canOfferDraw: Bool {
+        !status.isFinished && !isAIThinking
+    }
+
+    /// 连续 25 步无吃子时显示轻量僵持提示（不打断操作）
+    public var showStalemateDrawHint: Bool {
+        !status.isFinished && board.halfMoveClock >= 25
     }
 
     public var turnStatusText: String {
@@ -259,6 +271,7 @@ public final class GameViewModel: ObservableObject {
         showCheckmateBanner = false
         checkmateSubtitle = ""
         activeCaptureEffect = nil
+        toastMessage = nil
         showSettlementOverlay = false
         latestMatchRecord = nil
         hasRecordedCurrentMatch = false
@@ -267,6 +280,25 @@ public final class GameViewModel: ObservableObject {
         startClock()
         if playerSide == .black {
             scheduleAIMoveIfNeeded()
+        }
+    }
+
+    /// 玩家向 AI 发起求和：评估接近 0（-0.5 ~ +0.5）且连续 15 回合以上无吃子或仅剩极少残子时 AI 自动同意
+    public func offerDraw() {
+        guard canOfferDraw else { return }
+        let evalBalanced = abs(evaluationScore) <= 0.5
+        let longNoCapture = board.halfMoveClock >= 30 // 连续 15 回合（30 步）以上无吃子
+        let sparseEndgame = board.totalPieceCount <= 6 // 仅剩极少残子
+
+        if evalBalanced && (longNoCapture || sparseEndgame) {
+            cancelPendingTasks()
+            clearSelection()
+            hintMove = nil
+            isAIThinking = false
+            status = .finished(winner: nil, reason: .agreedDraw)
+            finishGame(winner: nil, reason: .agreedDraw)
+        } else {
+            showToast("AI 拒绝求和")
         }
     }
 
@@ -280,6 +312,20 @@ public final class GameViewModel: ObservableObject {
 
         status = .finished(winner: aiSide, reason: .resignation)
         finishGame(winner: aiSide, reason: .resignation)
+    }
+
+    private func showToast(_ message: String) {
+        toastTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.2)) {
+            toastMessage = message
+        }
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) {
+                self?.toastMessage = nil
+            }
+        }
     }
 
     public func toggleSound() {
@@ -521,6 +567,7 @@ public final class GameViewModel: ObservableObject {
         checkBannerTask?.cancel()
         checkmateRevealTask?.cancel()
         captureEffectTask?.cancel()
+        toastTask?.cancel()
     }
 
     public static func formatClock(_ seconds: Int) -> String {

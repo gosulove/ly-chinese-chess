@@ -24,8 +24,13 @@ public struct OnlineGameView: View {
                 playerBannerCard(
                     name: onlineVM.opponentDisplayName,
                     side: onlineVM.opponentSide,
-                    subtitle: onlineVM.opponentOnline ? "连线正常" : "对方已离线",
+                    subtitle: onlineVM.opponentOnline
+                        ? (onlineVM.activeTimeControl.hasTimeLimit ? onlineVM.activeTimeControl.summaryText : "连线正常")
+                        : "对方已离线",
                     timerText: onlineVM.formattedOpponentTime,
+                    stepTimerText: onlineVM.opponentStepTimeBadge,
+                    timerUrgent: onlineVM.isOpponentTotalTimeUrgent,
+                    stepTimerUrgent: onlineVM.isStepTimeUrgent,
                     isActiveTurn: !onlineVM.status.isFinished && onlineVM.board.sideToMove == onlineVM.opponentSide,
                     isSelf: false
                 )
@@ -46,7 +51,7 @@ public struct OnlineGameView: View {
                         onSelect: { onlineVM.selectPiece(at: $0) },
                         onDragMove: { from, to in _ = onlineVM.attemptDragMove(from: from, to: to) }
                     )
-                    .padding(.horizontal, 3)
+                    .padding(.horizontal, 2)
 
                     if onlineVM.showCheckBanner {
                         Text("将军！")
@@ -71,16 +76,48 @@ public struct OnlineGameView: View {
                 }
                 .frame(maxHeight: .infinity)
 
-                // 下方：我方信息栏 + 轮次胶囊 + 三键工具栏（无局势评估条与提示）
+                // 下方：我方信息栏 + 僵持提示/轮次胶囊 + 三键工具栏（无局势评估条与提示）
                 VStack(spacing: 8) {
                     playerBannerCard(
                         name: onlineVM.myDisplayName,
                         side: onlineVM.mySide,
-                        subtitle: "我方执\(onlineVM.mySide.shortName) · 累计用时",
+                        subtitle: onlineVM.activeTimeControl.totalTimeSeconds > 0
+                            ? "我方执\(onlineVM.mySide.shortName) · 局时倒计时"
+                            : "我方执\(onlineVM.mySide.shortName) · 累计用时",
                         timerText: onlineVM.formattedMyTime,
+                        stepTimerText: onlineVM.myStepTimeBadge,
+                        timerUrgent: onlineVM.isMyTotalTimeUrgent,
+                        stepTimerUrgent: onlineVM.isStepTimeUrgent,
                         isActiveTurn: !onlineVM.status.isFinished && onlineVM.board.sideToMove == onlineVM.mySide,
                         isSelf: true
                     )
+
+                    if onlineVM.showStalemateDrawHint {
+                        Button {
+                            onlineVM.requestDraw()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "hands.clap")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(XiangqiTheme.vermilion)
+                                Text("已连续多步无吃子，点击可求和或继续对弈")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(XiangqiTheme.inkPrimary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                Capsule()
+                                    .fill(XiangqiTheme.parchmentTint)
+                                    .overlay(Capsule().stroke(XiangqiTheme.cardSelectedBorder.opacity(0.8), lineWidth: 1))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!onlineVM.canRequestDraw)
+                    }
 
                     turnPill
                     bottomThreeButtonBar
@@ -215,6 +252,9 @@ public struct OnlineGameView: View {
         side: PieceColor,
         subtitle: String,
         timerText: String,
+        stepTimerText: String?,
+        timerUrgent: Bool,
+        stepTimerUrgent: Bool,
         isActiveTurn: Bool,
         isSelf: Bool
     ) -> some View {
@@ -243,13 +283,28 @@ public struct OnlineGameView: View {
                 Text(subtitle)
                     .font(.system(size: 11.5))
                     .foregroundStyle(XiangqiTheme.inkSecondary)
+                    .lineLimit(1)
             }
 
             Spacer()
 
-            Text(timerText)
-                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                .foregroundStyle(XiangqiTheme.inkPrimary)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(timerText)
+                    .font(.system(size: 16, weight: .bold, design: .monospaced))
+                    .foregroundStyle(timerUrgent ? XiangqiTheme.vermilion : XiangqiTheme.inkPrimary)
+
+                if let stepTimerText {
+                    Text(stepTimerText)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(stepTimerUrgent ? .white : XiangqiTheme.vermilion)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule()
+                                .fill(stepTimerUrgent ? XiangqiTheme.vermilion : XiangqiTheme.lossBadgeFill)
+                        )
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)

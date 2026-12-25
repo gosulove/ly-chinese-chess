@@ -1,0 +1,12 @@
+{
+  "images": [
+    {
+      "filename": "piece_black_pao.png",
+      "idiom": "universal"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

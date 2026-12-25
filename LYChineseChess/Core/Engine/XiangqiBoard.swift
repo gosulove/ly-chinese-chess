@@ -25,6 +25,8 @@ public struct XiangqiBoard: Equatable, Sendable {
     public var blackGeneralIndex: Int
     public var history: [MoveUndoRecord]
     public var positionHashHistory: [UInt64]
+    /// 与 positionHashHistory 等长：记录每一步落子后当前行棋方是否处于被将军状态（用于精准判定长将违规）
+    public var checkHistory: [Bool]
 
     public init() {
         self.squares = Array(repeating: nil, count: BoardPosition.totalSquares)
@@ -36,6 +38,7 @@ public struct XiangqiBoard: Equatable, Sendable {
         self.blackGeneralIndex = -1
         self.history = []
         self.positionHashHistory = []
+        self.checkHistory = []
         loadStandardInitialPosition()
     }
 
@@ -49,6 +52,7 @@ public struct XiangqiBoard: Equatable, Sendable {
         self.blackGeneralIndex = -1
         self.history = []
         self.positionHashHistory = []
+        self.checkHistory = []
         guard load(fen: fen) else { return nil }
     }
 
@@ -119,6 +123,7 @@ public struct XiangqiBoard: Equatable, Sendable {
         self.history = []
         self.zobristHash = computeFullHash()
         self.positionHashHistory = [self.zobristHash]
+        self.checkHistory = [XiangqiRules.isInCheck(board: self, color: self.sideToMove)]
         return true
     }
 
@@ -246,6 +251,7 @@ public struct XiangqiBoard: Equatable, Sendable {
         }
         sideToMove = sideToMove.opposite
         positionHashHistory.append(zobristHash)
+        checkHistory.append(XiangqiRules.isInCheck(board: self, color: sideToMove))
     }
 
     /// 撤销最近一步走子
@@ -253,6 +259,7 @@ public struct XiangqiBoard: Equatable, Sendable {
     public mutating func unmakeLastMove() -> MoveUndoRecord? {
         guard let record = history.popLast() else { return nil }
         _ = positionHashHistory.popLast()
+        _ = checkHistory.popLast()
 
         let fromIdx = record.move.from.index
         let toIdx = record.move.to.index
@@ -272,7 +279,7 @@ public struct XiangqiBoard: Equatable, Sendable {
         return record
     }
 
-    /// 当前局面在历史中出现的次数（用于三次重复判和）
+    /// 当前局面在历史中出现的次数（用于三次重复判和 / 长将检测）
     public func currentPositionRepetitionCount() -> Int {
         var count = 0
         for h in positionHashHistory where h == zobristHash {
@@ -290,13 +297,18 @@ public struct XiangqiBoard: Equatable, Sendable {
         return count
     }
 
-    /// 统计除将帅士象外的进攻子力总数（用于残局判定与无攻杀子力和棋判定）
+    /// 统计棋盘有效进攻子力总数（车、马、炮及已过河的兵/卒；未过河兵/卒与将帅士象不计入）
     public var attackingPieceCount: Int {
         var count = 0
-        for case let piece? in squares {
+        for idx in 0..<BoardPosition.totalSquares {
+            guard let piece = squares[idx] else { continue }
             switch piece.type {
-            case .chariot, .horse, .cannon, .pawn:
+            case .chariot, .horse, .cannon:
                 count += 1
+            case .pawn:
+                if BoardPosition(index: idx).hasCrossedRiver(for: piece.color) {
+                    count += 1
+                }
             case .general, .advisor, .elephant:
                 break
             }

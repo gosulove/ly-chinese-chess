@@ -196,9 +196,11 @@ class XiangqiAI {
 
         private fun selectCandidate(ranked: List<Pair<ChessMove, Int>>): Pair<ChessMove, Int> {
             if (isHint || difficulty == AIDifficulty.HARD || ranked.size == 1) return ranked[0]
+            val safeRanked = ranked.filter { it.second > -MATE + 500 }
+            val effective = if (safeRanked.isNotEmpty()) safeRanked else ranked
             return when (difficulty) {
                 AIDifficulty.EASY -> {
-                    val pool = ranked.take(min(5, ranked.size))
+                    val pool = effective.take(min(5, effective.size))
                     if (Random.nextDouble() < 0.20 && pool.size >= 3) {
                         pool[Random.nextInt(2, pool.size)]
                     } else {
@@ -213,13 +215,13 @@ class XiangqiAI {
                     }
                 }
                 AIDifficulty.MEDIUM -> {
-                    if (ranked.size >= 2 && (ranked[0].second - ranked[1].second) <= 120) {
-                        if (Random.nextBoolean()) ranked[0] else ranked[1]
+                    if (effective.size >= 2 && (effective[0].second - effective[1].second) <= 120) {
+                        if (Random.nextBoolean()) effective[0] else effective[1]
                     } else {
-                        ranked[0]
+                        effective[0]
                     }
                 }
-                AIDifficulty.HARD -> ranked[0]
+                AIDifficulty.HARD -> effective[0]
             }
         }
 
@@ -229,7 +231,13 @@ class XiangqiAI {
                 timeUp = true
                 return 0
             }
-            if (ply > 0 && board.currentPositionRepetitionCount() >= 2) return -20
+            if (ply > 0 && board.currentPositionRepetitionCount() >= 2) {
+                val violator = XiangqiRules.perpetualCheckLoser(board, minOccurrences = 2)
+                if (violator != null) {
+                    return if (violator == board.sideToMove) (-MATE + ply + 50) else (MATE - ply - 50)
+                }
+                return -20
+            }
             if (ply >= MAX_PLY - 1) return XiangqiEvaluator.evaluate(board, evalProfile)
 
             var alpha = initialAlpha

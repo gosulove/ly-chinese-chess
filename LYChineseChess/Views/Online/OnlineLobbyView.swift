@@ -122,9 +122,40 @@ public struct OnlineLobbyView: View {
                     .foregroundStyle(XiangqiTheme.inkPrimary)
             }
 
-            Text("生成 4 位房间号，执红先手等待好友加入")
+            Text("自定义局时与步时，执红先手等待好友加入")
                 .font(.system(size: 13.5))
                 .foregroundStyle(XiangqiTheme.inkSecondary)
+
+            // 局时（总时间）与步时（每步）胶囊单选
+            VStack(alignment: .leading, spacing: 10) {
+                timeControlSelectorRow(
+                    title: "局时（总时间）",
+                    options: OnlineTimeControl.totalPresets,
+                    selectedValue: onlineVM.selectedTimeControl.totalTimeSeconds,
+                    labelFor: OnlineTimeControl.totalLabel(for:)
+                ) { seconds in
+                    onlineVM.selectTotalTime(seconds)
+                }
+
+                timeControlSelectorRow(
+                    title: "步时（每步）",
+                    options: OnlineTimeControl.movePresets,
+                    selectedValue: onlineVM.selectedTimeControl.moveTimeSeconds,
+                    labelFor: OnlineTimeControl.moveLabel(for:)
+                ) { seconds in
+                    onlineVM.selectMoveTime(seconds)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(XiangqiTheme.parchmentTint.opacity(0.85))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .stroke(XiangqiTheme.cardBorder, lineWidth: 1)
+                    )
+            )
 
             // 房间号展示/预览胶囊
             HStack {
@@ -175,7 +206,7 @@ public struct OnlineLobbyView: View {
                 .disabled(onlineVM.roomCode.isEmpty)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.vertical, 11)
             .background(
                 Capsule()
                     .fill(XiangqiTheme.parchmentTint)
@@ -222,6 +253,49 @@ public struct OnlineLobbyView: View {
                 cornerRadius: 18
             )
         )
+    }
+
+    private func timeControlSelectorRow(
+        title: String,
+        options: [Int],
+        selectedValue: Int,
+        labelFor: (Int) -> String,
+        onSelect: @escaping (Int) -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(XiangqiTheme.inkSecondary)
+
+            HStack(spacing: 6) {
+                ForEach(options, id: \.self) { option in
+                    let isSelected = (option == selectedValue)
+                    Button {
+                        onSelect(option)
+                    } label: {
+                        Text(labelFor(option))
+                            .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                            .foregroundStyle(isSelected ? .white : XiangqiTheme.inkPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6.5)
+                            .background(
+                                Capsule()
+                                    .fill(isSelected ? XiangqiTheme.vermilion : XiangqiTheme.cardBackground)
+                                    .overlay(
+                                        Capsule()
+                                            .stroke(
+                                                isSelected ? XiangqiTheme.vermilionDark : XiangqiTheme.cardBorder,
+                                                lineWidth: 1
+                                            )
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     // MARK: - 加入房间（金棕卡片，4 位独立数字输入框）

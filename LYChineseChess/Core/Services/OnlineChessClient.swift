@@ -19,15 +19,17 @@ public enum OnlineConnectionState: Equatable, Sendable {
 public enum OnlineServerEvent: Equatable, Sendable {
     case connected
     case disconnected(String?)
-    case roomCreated(room: String)
+    case roomCreated(room: String, totalTimeSeconds: Int?, moveTimeSeconds: Int?)
+    case roomJoined(room: String?, totalTimeSeconds: Int?, moveTimeSeconds: Int?)
     case opponentJoined(name: String?)
-    case gameStart(room: String?, redName: String, blackName: String, assignedSide: PieceColor?)
+    case gameStart(room: String?, redName: String, blackName: String, assignedSide: PieceColor?, totalTimeSeconds: Int?, moveTimeSeconds: Int?)
     case remoteMove(from: BoardPosition, to: BoardPosition)
     case undoRequest
     case undoResponse(accepted: Bool)
     case drawRequest
     case drawResponse(accepted: Bool)
     case opponentResigned
+    case opponentTimeout(loserSide: PieceColor?)
     case rematchRequest
     case rematchAccept
     case opponentLeft
@@ -95,16 +97,31 @@ public final class OnlineChessClient: NSObject {
 
     // MARK: - 发送协议消息
 
-    public func createRoom(playerName: String, roomCode: String? = nil) {
+    public func createRoom(
+        playerName: String,
+        roomCode: String? = nil,
+        totalTimeSeconds: Int? = nil,
+        moveTimeSeconds: Int? = nil
+    ) {
         var payload: [String: Any] = ["type": "create_room", "name": playerName]
         if let roomCode, !roomCode.isEmpty {
             payload["room"] = roomCode
+        }
+        if let totalTimeSeconds {
+            payload["totalTimeSeconds"] = totalTimeSeconds
+        }
+        if let moveTimeSeconds {
+            payload["moveTimeSeconds"] = moveTimeSeconds
         }
         sendJSON(payload)
     }
 
     public func cancelRoom() {
         sendJSON(["type": "cancel_room"])
+    }
+
+    public func sendTimeout() {
+        sendJSON(["type": "timeout"])
     }
 
     public func joinRoom(roomCode: String, playerName: String) {
@@ -223,6 +240,18 @@ public final class OnlineChessClient: NSObject {
 
     // MARK: - JSON 协议解析（与 Android 端保持完全一致）
 
+    private func optInt(in dict: [String: Any], keys: [String]) -> Int? {
+        for key in keys {
+            if let num = dict[key] as? NSNumber {
+                return num.intValue
+            }
+            if let str = dict[key] as? String, let val = Int(str) {
+                return val
+            }
+        }
+        return nil
+    }
+
     private func handleIncomingText(_ text: String) {
         pongTimeoutTask?.cancel()
         pongTimeoutTask = nil
@@ -242,9 +271,17 @@ public final class OnlineChessClient: NSObject {
                 ?? (dict["roomId"] as? String)
                 ?? (dict["code"] as? String)
                 ?? ""
+            let totalTime = optInt(in: dict, keys: ["totalTimeSeconds", "total_time_seconds"])
+            let moveTime = optInt(in: dict, keys: ["moveTimeSeconds", "move_time_seconds"])
             if !room.isEmpty {
-                onEvent?(.roomCreated(room: room))
+                onEvent?(.roomCreated(room: room, totalTimeSeconds: totalTime, moveTimeSeconds: moveTime))
             }
+
+        case "room_joined":
+            let room = (dict["room"] as? String) ?? (dict["roomId"] as? String)
+            let totalTime = optInt(in: dict, keys: ["totalTimeSeconds", "total_time_seconds"])
+            let moveTime = optInt(in: dict, keys: ["moveTimeSeconds", "move_time_seconds"])
+            onEvent?(.roomJoined(room: room, totalTimeSeconds: totalTime, moveTimeSeconds: moveTime))
 
         case "opponent_joined":
             let name = (dict["name"] as? String)
@@ -265,7 +302,16 @@ public final class OnlineChessClient: NSObject {
             } else {
                 assignedSide = nil
             }
-            onEvent?(.gameStart(room: room, redName: redName, blackName: blackName, assignedSide: assignedSide))
+            let totalTime = optInt(in: dict, keys: ["totalTimeSeconds", "total_time_seconds"])
+            let moveTime = optInt(in: dict, keys: ["moveTimeSeconds", "move_time_seconds"])
+            onEvent?(.gameStart(
+                room: room,
+                redName: redName,
+                blackName: blackName,
+                assignedSide: assignedSide,
+                totalTimeSeconds: totalTime,
+                moveTimeSeconds: moveTime
+            ))
 
         case "move":
             if let fromArr = dict["from"] as? [Int], fromArr.count == 2,
@@ -293,6 +339,18 @@ public final class OnlineChessClient: NSObject {
 
         case "resign":
             onEvent?(.opponentResigned)
+
+        case "timeout":
+            let loserRaw = (dict["loser"] as? String) ?? (dict["side"] as? String)
+            let loserSide: PieceColor?
+            if loserRaw?.lowercased() == "red" {
+                loserSide = .red
+            } else if loserRaw?.lowercased() == "black" {
+                loserSide = .black
+            } else {
+                loserSide = nil
+            }
+            onEvent?(.opponentTimeout(loserSide: loserSide))
 
         case "rematch_request":
             onEvent?(.rematchRequest)

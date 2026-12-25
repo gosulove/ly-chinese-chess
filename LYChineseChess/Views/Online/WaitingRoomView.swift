@@ -108,14 +108,32 @@ public struct WaitingRoomView: View {
             }
             .padding(.top, 8)
 
-            Text("已创建房间 · 执红先手")
-                .font(.system(size: 13.5, weight: .semibold))
-                .foregroundStyle(XiangqiTheme.vermilion)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
+            VStack(spacing: 8) {
+                Text("已创建房间 · 执红先手")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(XiangqiTheme.vermilion)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule().fill(XiangqiTheme.parchmentTint)
+                    )
+
+                HStack(spacing: 5) {
+                    Image(systemName: "clock")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(XiangqiTheme.boardLineColor)
+                    Text(onlineVM.activeTimeControl.summaryText)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(XiangqiTheme.inkPrimary)
+                }
+                .padding(.horizontal, 13)
+                .padding(.vertical, 5)
                 .background(
-                    Capsule().fill(XiangqiTheme.parchmentTint)
+                    Capsule()
+                        .fill(XiangqiTheme.cardBackground)
+                        .overlay(Capsule().stroke(XiangqiTheme.cardSelectedBorder.opacity(0.55), lineWidth: 1))
                 )
+            }
 
             VStack(spacing: 6) {
                 Text("房间号")

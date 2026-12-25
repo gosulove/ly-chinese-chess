@@ -57,6 +57,14 @@ public final class OnlineGameViewModel: ObservableObject {
     @Published public private(set) var myElapsedSeconds: Int = 0
     @Published public private(set) var opponentElapsedSeconds: Int = 0
 
+    /// 房主在大厅选择的局时/步时配置（默认 10分 / 60秒）
+    @Published public var selectedTimeControl: OnlineTimeControl = .default
+    /// 当前房间生效的局时/步时配置（由房主设定并经服务端同步给双方）
+    @Published public private(set) var activeTimeControl: OnlineTimeControl = .default
+    @Published public private(set) var myTotalRemainingSeconds: Int = OnlineTimeControl.default.totalTimeSeconds
+    @Published public private(set) var opponentTotalRemainingSeconds: Int = OnlineTimeControl.default.totalTimeSeconds
+    @Published public private(set) var currentMoveRemainingSeconds: Int = OnlineTimeControl.default.moveTimeSeconds
+
     @Published public var incomingRequest: OnlineIncomingRequest?
     @Published public var settlement: OnlineSettlementSummary?
     @Published public var showSettlementOverlay: Bool = false
@@ -133,6 +141,11 @@ public final class OnlineGameViewModel: ObservableObject {
         !status.isFinished && opponentOnline && !waitingForDrawReply
     }
 
+    /// 连续 25 步无吃子时显示轻量僵持提示
+    public var showStalemateDrawHint: Bool {
+        !status.isFinished && opponentOnline && board.halfMoveClock >= 25
+    }
+
     public var turnStatusText: String {
         if case .finished(let winner, let reason) = status {
             if let winner {
@@ -149,9 +162,55 @@ public final class OnlineGameViewModel: ObservableObject {
         return "轮到\(board.sideToMove.displayName)走子"
     }
 
-    public var formattedMyTime: String { GameViewModel.formatClock(myElapsedSeconds) }
-    public var formattedOpponentTime: String { GameViewModel.formatClock(opponentElapsedSeconds) }
+    public var formattedMyTime: String {
+        if activeTimeControl.totalTimeSeconds > 0 {
+            return GameViewModel.formatClock(myTotalRemainingSeconds)
+        }
+        return GameViewModel.formatClock(myElapsedSeconds)
+    }
+
+    public var formattedOpponentTime: String {
+        if activeTimeControl.totalTimeSeconds > 0 {
+            return GameViewModel.formatClock(opponentTotalRemainingSeconds)
+        }
+        return GameViewModel.formatClock(opponentElapsedSeconds)
+    }
+
+    public var myStepTimeBadge: String? {
+        guard activeTimeControl.moveTimeSeconds > 0, !status.isFinished, opponentOnline, board.sideToMove == mySide else {
+            return nil
+        }
+        return "步 \(currentMoveRemainingSeconds)s"
+    }
+
+    public var opponentStepTimeBadge: String? {
+        guard activeTimeControl.moveTimeSeconds > 0, !status.isFinished, opponentOnline, board.sideToMove == opponentSide else {
+            return nil
+        }
+        return "步 \(currentMoveRemainingSeconds)s"
+    }
+
+    public var isMyTotalTimeUrgent: Bool {
+        activeTimeControl.totalTimeSeconds > 0 && myTotalRemainingSeconds <= 30 && !status.isFinished
+    }
+
+    public var isOpponentTotalTimeUrgent: Bool {
+        activeTimeControl.totalTimeSeconds > 0 && opponentTotalRemainingSeconds <= 30 && !status.isFinished
+    }
+
+    public var isStepTimeUrgent: Bool {
+        activeTimeControl.moveTimeSeconds > 0 && currentMoveRemainingSeconds <= 10 && !status.isFinished
+    }
+
     public var formattedTotalTime: String { GameViewModel.formatClock(totalElapsedSeconds) }
+
+    public func selectTotalTime(_ seconds: Int) {
+        selectedTimeControl.totalTimeSeconds = max(0, seconds)
+    }
+
+    public func selectMoveTime(_ seconds: Int) {
+        selectedTimeControl.moveTimeSeconds = max(0, seconds)
+    }
 
     // MARK: - 连接与房间管理
 
@@ -204,8 +263,13 @@ public final class OnlineGameViewModel: ObservableObject {
         roomCode = ""
         redName = ratingStore.displayNickname
         blackName = "好友"
+        activeTimeControl = selectedTimeControl
         isSubmittingRoomAction = true
-        client.createRoom(playerName: ratingStore.displayNickname)
+        client.createRoom(
+            playerName: ratingStore.displayNickname,
+            totalTimeSeconds: selectedTimeControl.totalTimeSeconds,
+            moveTimeSeconds: selectedTimeControl.moveTimeSeconds
+        )
     }
 
     public func joinRoom(code: String) {
@@ -224,6 +288,7 @@ public final class OnlineGameViewModel: ObservableObject {
         mySide = .black
         roomCode = cleaned
         blackName = ratingStore.displayNickname
+        activeTimeControl = OnlineTimeControl(totalTimeSeconds: 0, moveTimeSeconds: 0)
         isSubmittingRoomAction = true
         client.joinRoom(roomCode: cleaned, playerName: ratingStore.displayNickname)
     }
@@ -431,9 +496,14 @@ public final class OnlineGameViewModel: ObservableObject {
             reconnectAttempt = 0
             connectionState = .connected
             lobbyErrorMessage = nil
-            // 在等待好友加入页（房主）断线重连成功后，自动携带原 4 位房号恢复/认领原房间（3 分钟保活）
+            // 在等待好友加入页（房主）断线重连成功后，自动携带原 4 位房号与局时/步时恢复/认领原房间（3 分钟保活）
             if isWaitingForOpponent && isHostCreator && roomCode.count == 4 {
-                client.createRoom(playerName: ratingStore.displayNickname, roomCode: roomCode)
+                client.createRoom(
+                    playerName: ratingStore.displayNickname,
+                    roomCode: roomCode,
+                    totalTimeSeconds: activeTimeControl.totalTimeSeconds,
+                    moveTimeSeconds: activeTimeControl.moveTimeSeconds
+                )
             }
 
         case .disconnected:
@@ -446,14 +516,33 @@ public final class OnlineGameViewModel: ObservableObject {
                 scheduleWaitingReconnect()
             }
 
-        case .roomCreated(let room):
+        case .roomCreated(let room, let totalTime, let moveTime):
             isSubmittingRoomAction = false
             let wasAlreadyWaiting = isWaitingForOpponent
             roomCode = room
             mySide = .red
+            if let totalTime, let moveTime {
+                activeTimeControl = OnlineTimeControl(totalTimeSeconds: totalTime, moveTimeSeconds: moveTime)
+            } else if let totalTime {
+                activeTimeControl.totalTimeSeconds = max(0, totalTime)
+            } else if let moveTime {
+                activeTimeControl.moveTimeSeconds = max(0, moveTime)
+            }
             isWaitingForOpponent = true
             if !wasAlreadyWaiting {
                 onNavigateToWaitingRoom?()
+            }
+
+        case .roomJoined(let room, let totalTime, let moveTime):
+            if let room, !room.isEmpty {
+                roomCode = room
+            }
+            if let totalTime, let moveTime {
+                activeTimeControl = OnlineTimeControl(totalTimeSeconds: totalTime, moveTimeSeconds: moveTime)
+            } else if let totalTime {
+                activeTimeControl.totalTimeSeconds = max(0, totalTime)
+            } else if let moveTime {
+                activeTimeControl.moveTimeSeconds = max(0, moveTime)
             }
 
         case .opponentJoined(let name):
@@ -466,7 +555,7 @@ public final class OnlineGameViewModel: ObservableObject {
             }
             opponentOnline = true
 
-        case .gameStart(let room, let rName, let bName, let assignedSide):
+        case .gameStart(let room, let rName, let bName, let assignedSide, let totalTime, let moveTime):
             reconnectTask?.cancel()
             reconnectTask = nil
             reconnectAttempt = 0
@@ -478,6 +567,13 @@ public final class OnlineGameViewModel: ObservableObject {
                 mySide = assignedSide
             } else {
                 mySide = isHostCreator ? .red : .black
+            }
+            if let totalTime, let moveTime {
+                activeTimeControl = OnlineTimeControl(totalTimeSeconds: totalTime, moveTimeSeconds: moveTime)
+            } else if let totalTime {
+                activeTimeControl.totalTimeSeconds = max(0, totalTime)
+            } else if let moveTime {
+                activeTimeControl.moveTimeSeconds = max(0, moveTime)
             }
             redName = rName.isEmpty ? (mySide == .red ? ratingStore.displayNickname : "红方") : rName
             blackName = bName.isEmpty ? (mySide == .black ? ratingStore.displayNickname : "黑方") : bName
@@ -529,6 +625,11 @@ public final class OnlineGameViewModel: ObservableObject {
             guard isInActiveMatch, !status.isFinished else { return }
             finishOnlineMatch(winner: mySide, reason: .resignation)
 
+        case .opponentTimeout(let loserSide):
+            guard isInActiveMatch, !status.isFinished else { return }
+            let loser = loserSide ?? opponentSide
+            finishOnlineMatch(winner: loser.opposite, reason: .timeout)
+
         case .rematchRequest:
             guard isInActiveMatch else { return }
             if waitingForRematchReply {
@@ -574,6 +675,8 @@ public final class OnlineGameViewModel: ObservableObject {
         board.makeMove(move)
         lastMove = move
         clearSelection()
+        // 走子后重置步时，局时自然暂停在剩余值
+        currentMoveRemainingSeconds = activeTimeControl.moveTimeSeconds
         if let captured {
             triggerCaptureEffect(at: move.to, capturedPiece: captured)
         }
@@ -621,6 +724,7 @@ public final class OnlineGameViewModel: ObservableObject {
             board.unmakeLastMove()
         }
         lastMove = board.lastMove
+        currentMoveRemainingSeconds = activeTimeControl.moveTimeSeconds
         status = XiangqiRules.evaluateStatus(for: board)
         SoundHapticManager.shared.play(
             .select,
@@ -641,6 +745,9 @@ public final class OnlineGameViewModel: ObservableObject {
         totalElapsedSeconds = 0
         myElapsedSeconds = 0
         opponentElapsedSeconds = 0
+        myTotalRemainingSeconds = activeTimeControl.totalTimeSeconds
+        opponentTotalRemainingSeconds = activeTimeControl.totalTimeSeconds
+        currentMoveRemainingSeconds = activeTimeControl.moveTimeSeconds
         incomingRequest = nil
         settlement = nil
         showSettlementOverlay = false
@@ -774,12 +881,43 @@ public final class OnlineGameViewModel: ObservableObject {
         timerTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard let self, !Task.isCancelled, !self.status.isFinished else { break }
+                guard let self, !Task.isCancelled, !self.status.isFinished, self.opponentOnline else { break }
                 self.totalElapsedSeconds += 1
-                if self.board.sideToMove == self.mySide {
+                let activeSide = self.board.sideToMove
+                let isMine = activeSide == self.mySide
+                var timedOut = false
+
+                if isMine {
                     self.myElapsedSeconds += 1
+                    if self.activeTimeControl.totalTimeSeconds > 0 {
+                        self.myTotalRemainingSeconds = max(0, self.myTotalRemainingSeconds - 1)
+                        if self.myTotalRemainingSeconds == 0 {
+                            timedOut = true
+                        }
+                    }
                 } else {
                     self.opponentElapsedSeconds += 1
+                    if self.activeTimeControl.totalTimeSeconds > 0 {
+                        self.opponentTotalRemainingSeconds = max(0, self.opponentTotalRemainingSeconds - 1)
+                        if self.opponentTotalRemainingSeconds == 0 {
+                            timedOut = true
+                        }
+                    }
+                }
+
+                if !timedOut && self.activeTimeControl.moveTimeSeconds > 0 {
+                    self.currentMoveRemainingSeconds = max(0, self.currentMoveRemainingSeconds - 1)
+                    if self.currentMoveRemainingSeconds == 0 {
+                        timedOut = true
+                    }
+                }
+
+                if timedOut {
+                    if isMine {
+                        self.client.sendTimeout()
+                    }
+                    self.finishOnlineMatch(winner: activeSide.opposite, reason: .timeout)
+                    break
                 }
             }
         }

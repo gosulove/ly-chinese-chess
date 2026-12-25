@@ -72,6 +72,27 @@ data class Piece(
     val character: String get() = type.character(color)
     val fenChar: Char get() = type.fenChar(color)
     val zobristPieceIndex: Int get() = (if (color == PieceColor.RED) 0 else 7) + type.hashIndex
+    val drawableName: String
+        get() = when (color) {
+            PieceColor.RED -> when (type) {
+                PieceType.GENERAL -> "piece_red_shuai"
+                PieceType.ADVISOR -> "piece_red_shi"
+                PieceType.ELEPHANT -> "piece_red_xiang"
+                PieceType.CHARIOT -> "piece_red_che"
+                PieceType.HORSE -> "piece_red_ma"
+                PieceType.CANNON -> "piece_red_pao"
+                PieceType.PAWN -> "piece_red_bing"
+            }
+            PieceColor.BLACK -> when (type) {
+                PieceType.GENERAL -> "piece_black_jiang"
+                PieceType.ADVISOR -> "piece_black_shi"
+                PieceType.ELEPHANT -> "piece_black_xiang"
+                PieceType.CHARIOT -> "piece_black_che"
+                PieceType.HORSE -> "piece_black_ma"
+                PieceType.CANNON -> "piece_black_pao"
+                PieceType.PAWN -> "piece_black_zu"
+            }
+        }
 }
 
 /**
@@ -145,6 +166,30 @@ data class CaptureEffectEvent(
     val capturedPiece: Piece
 )
 
+/** 好友切磋自定义局时与步时配置（0 表示不限时） */
+data class OnlineTimeControl(
+    val totalTimeSeconds: Int = 600,
+    val moveTimeSeconds: Int = 60
+) {
+    val hasTimeLimit: Boolean get() = totalTimeSeconds > 0 || moveTimeSeconds > 0
+
+    val summaryText: String
+        get() {
+            if (totalTimeSeconds <= 0 && moveTimeSeconds <= 0) return "不限时对局"
+            val totalStr = if (totalTimeSeconds <= 0) "不限局时" else "${totalTimeSeconds / 60}分钟"
+            val moveStr = if (moveTimeSeconds <= 0) "不限步时" else "步时${moveTimeSeconds}秒"
+            return "$totalStr · $moveStr"
+        }
+
+    companion object {
+        val TOTAL_PRESETS = listOf(0, 300, 600, 900, 1200)
+        val MOVE_PRESETS = listOf(0, 30, 60, 90, 120)
+
+        fun totalLabel(seconds: Int): String = if (seconds <= 0) "不限时" else "${seconds / 60}分"
+        fun moveLabel(seconds: Int): String = if (seconds <= 0) "不限时" else "${seconds}秒"
+    }
+}
+
 enum class AIDifficulty(
     val title: String,
     val subtitle: String,
@@ -176,9 +221,11 @@ enum class PlayerMatchResult(val shortLabel: String) {
 enum class GameEndReason(val title: String) {
     CHECKMATE("绝杀"),
     STALEMATE("困毙"),
+    PERPETUAL_CHECK_LOSS("长将违规 · 判负"),
+    TIMEOUT("超时判负"),
     REPETITION_DRAW("重复局面和棋"),
-    SIXTY_MOVE_DRAW("自然限着和棋"),
-    INSUFFICIENT_MATERIAL_DRAW("无子可杀和棋"),
+    SIXTY_MOVE_DRAW("自然限着 · 和棋"),
+    INSUFFICIENT_MATERIAL_DRAW("死局无攻子 · 和棋"),
     RESIGNATION("认输"),
     AGREED_DRAW("协议求和"),
     OPPONENT_LEFT("对手已离席")

@@ -174,7 +174,7 @@ public struct XiangqiInteractiveBoard: View {
                     }
             )
         }
-        .aspectRatio(9.06 / 10.48, contentMode: .fit)
+        .aspectRatio(BoardMetrics.boardAspectRatio, contentMode: .fit)
     }
 
     // MARK: - 统一防误触点选与拖拽手势处理
@@ -241,259 +241,105 @@ public struct XiangqiInteractiveBoard: View {
     }
 }
 
-// MARK: - 放大版棋盘几何计算器（宽河界槽设计，确保过河兵/卒绝不遮挡楚河汉界）
+// MARK: - 高清雕花竹木棋盘几何计算器（精确对齐 board_bamboo 9×10 刻线交点与宽河界无遮挡区）
 
 private struct BoardMetrics {
     let boardWidth: CGFloat
     let boardHeight: CGFloat
     let cellSize: CGFloat
-    let riverHeight: CGFloat
-    let paddingX: CGFloat
-    let paddingY: CGFloat
     let pieceDiameter: CGFloat
 
-    static let widthUnits: CGFloat = 9.06     // 8 格 + 两侧紧凑 0.53 格留白，最大化横向占比
-    static let riverUnits: CGFloat = 1.38     // 略加宽河界槽，彻底隔开第 4/5 行 2.5D 棋子与文字
-    static let heightUnits: CGFloat = 10.48   // 8 格 + 1.38 河界 + 上下 0.55 格留白
+    /// board_bamboo.png 精确宽高比（672 × 790）
+    static let boardAspectRatio: CGFloat = 672.0 / 790.0
+    /// 9 条竖线与 10 条横线在 board_bamboo.png 中的归一化精确坐标
+    static let colFracs: [CGFloat] = [
+        0.089286, 0.191964, 0.294643, 0.395833, 0.498512,
+        0.601190, 0.702381, 0.805060, 0.907738
+    ]
+    static let rowFracs: [CGFloat] = [
+        0.081013, 0.169620, 0.256962, 0.345570, 0.432911,
+        0.564557, 0.651899, 0.740506, 0.827848, 0.915190
+    ]
+    static let cellWidthFrac: CGFloat = (0.907738 - 0.089286) / 8.0
 
     init(containerSize: CGSize) {
-        let ratio = Self.widthUnits / Self.heightUnits
+        let ratio = Self.boardAspectRatio
         let fittedWidth = min(containerSize.width, containerSize.height * ratio)
         let fittedHeight = fittedWidth / ratio
         self.boardWidth = max(1, fittedWidth)
         self.boardHeight = max(1, fittedHeight)
 
-        self.cellSize = boardWidth / Self.widthUnits
-        self.riverHeight = cellSize * Self.riverUnits
-        self.paddingX = (boardWidth - cellSize * 8.0) * 0.5
-        self.paddingY = (boardHeight - (cellSize * 8.0 + riverHeight)) * 0.5
-        self.pieceDiameter = cellSize * 0.94
+        self.cellSize = boardWidth * Self.cellWidthFrac
+        // 同比放大高清实木棋子，单手点选顺手且与楚河汉界留出洁净间距
+        self.pieceDiameter = cellSize * 0.96
+    }
+
+    func xForDisplayCol(_ col: Int) -> CGFloat {
+        Self.colFracs[max(0, min(8, col))] * boardWidth
     }
 
     func yForDisplayRow(_ row: Int) -> CGFloat {
-        if row <= 4 {
-            return paddingY + CGFloat(row) * cellSize
-        } else {
-            return paddingY + CGFloat(row - 1) * cellSize + riverHeight
-        }
+        Self.rowFracs[max(0, min(9, row))] * boardHeight
     }
-
-    var riverTopY: CGFloat { yForDisplayRow(4) }
-    var riverBottomY: CGFloat { yForDisplayRow(5) }
-    /// 考虑第 4 行棋子底部 2.5D 厚度略向下延伸，河界文字中心微调偏下 0.03 格，视觉绝对居中不压字
-    var riverTextCenterY: CGFloat { (riverTopY + riverBottomY) * 0.5 + cellSize * 0.03 }
 
     func point(for pos: BoardPosition, flipped: Bool) -> CGPoint {
         let col = flipped ? (8 - pos.file) : pos.file
         let row = flipped ? (9 - pos.rank) : pos.rank
         return CGPoint(
-            x: paddingX + CGFloat(col) * cellSize,
+            x: xForDisplayCol(col),
             y: yForDisplayRow(row)
         )
     }
 
     func nearestPosition(to boardPoint: CGPoint, flipped: Bool, maxDistanceFactor: CGFloat) -> BoardPosition? {
-        let col = Int(((boardPoint.x - paddingX) / cellSize).rounded())
-        guard col >= 0 && col < 9 else { return nil }
-
-        // 遍历 10 行查找最近交点，兼容加宽河界槽的精确点击/拖拽判定
+        var bestCol = -1
         var bestRow = -1
         var bestDist = CGFloat.greatestFiniteMagnitude
-        let cx = paddingX + CGFloat(col) * cellSize
-        for row in 0..<10 {
-            let cy = yForDisplayRow(row)
-            let d = hypot(boardPoint.x - cx, boardPoint.y - cy)
-            if d < bestDist {
-                bestDist = d
-                bestRow = row
+
+        for col in 0..<9 {
+            let cx = xForDisplayCol(col)
+            let dx = boardPoint.x - cx
+            if abs(dx) > cellSize * maxDistanceFactor { continue }
+            for row in 0..<10 {
+                let cy = yForDisplayRow(row)
+                let d = hypot(dx, boardPoint.y - cy)
+                if d < bestDist {
+                    bestDist = d
+                    bestCol = col
+                    bestRow = row
+                }
             }
         }
-        guard bestRow >= 0 && bestDist <= cellSize * maxDistanceFactor else { return nil }
+        guard bestCol >= 0, bestRow >= 0, bestDist <= cellSize * maxDistanceFactor else { return nil }
 
-        let file = flipped ? (8 - col) : col
+        let file = flipped ? (8 - bestCol) : bestCol
         let rank = flipped ? (9 - bestRow) : bestRow
         return BoardPosition(file: file, rank: rank)
     }
 }
 
-// MARK: - 浅色竹木纹棋盘底板与线条绘制
+// MARK: - 雕花竹木棋盘底图视图（board_bamboo）
 
 private struct BambooBoardCanvas: View {
     let metrics: BoardMetrics
     let flipped: Bool
 
     var body: some View {
-        ZStack {
-            // 竹木外框立体倒角与柔和投影
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [XiangqiTheme.bambooFrameLight, XiangqiTheme.bambooFrameDark],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .stroke(XiangqiTheme.boardOuterGroove.opacity(0.68), lineWidth: 1.5)
-                )
-                .shadow(color: Color(red: 0.36, green: 0.24, blue: 0.10).opacity(0.24), radius: 10, x: 0, y: 5)
-
-            // 棋盘内面竹木纹理 + 9×10 标准线网 + 九宫斜线 + 炮/兵星位
-            Canvas { context, size in
-                let innerRect = CGRect(x: 4, y: 4, width: size.width - 8, height: size.height - 8)
-                let innerPath = Path(roundedRect: innerRect, cornerRadius: 8)
-                context.fill(
-                    innerPath,
-                    with: .linearGradient(
-                        Gradient(colors: [XiangqiTheme.bambooBoardTop, XiangqiTheme.bambooBoardBottom]),
-                        startPoint: CGPoint(x: 0, y: 0),
-                        endPoint: CGPoint(x: size.width, y: size.height)
-                    )
-                )
-
-                // 柔和纵向竹木纹肌理
-                var clippedContext = context
-                clippedContext.clip(to: innerPath)
-                let stripCount = 18
-                let stripW = size.width / CGFloat(stripCount)
-                for i in 0..<stripCount {
-                    let x = CGFloat(i) * stripW
-                    let shade = (i % 2 == 0) ? 0.036 : 0.015
-                    let stripRect = CGRect(x: x, y: 0, width: stripW, height: size.height)
-                    clippedContext.fill(Path(stripRect), with: .color(Color(red: 0.55, green: 0.36, blue: 0.16).opacity(shade)))
-
-                    var grain = Path()
-                    grain.move(to: CGPoint(x: x, y: 0))
-                    grain.addLine(to: CGPoint(x: x, y: size.height))
-                    clippedContext.stroke(grain, with: .color(Color(red: 0.48, green: 0.30, blue: 0.12).opacity(0.08)), lineWidth: 0.7)
-                }
-
-                let left = metrics.paddingX
-                let right = metrics.paddingX + 8.0 * metrics.cellSize
-                let top = metrics.yForDisplayRow(0)
-                let bottom = metrics.yForDisplayRow(9)
-                let cell = metrics.cellSize
-                let lineColor = XiangqiTheme.boardLineColor
-
-                // 棋盘双层外框线
-                let outerFrame = CGRect(
-                    x: left - 3.5,
-                    y: top - 3.5,
-                    width: (right - left) + 7,
-                    height: (bottom - top) + 7
-                )
-                context.stroke(Path(outerFrame), with: .color(lineColor.opacity(0.9)), lineWidth: 2.0)
-
-                // 10 条横线
-                for row in 0..<10 {
-                    let y = metrics.yForDisplayRow(row)
-                    var hLine = Path()
-                    hLine.move(to: CGPoint(x: left, y: y))
-                    hLine.addLine(to: CGPoint(x: right, y: y))
-                    let strokeW: CGFloat = (row == 0 || row == 9) ? 1.55 : 1.05
-                    context.stroke(hLine, with: .color(lineColor), lineWidth: strokeW)
-                }
-
-                // 9 条竖线（两侧边线贯通，中间 7 条在楚河汉界断开）
-                let riverTopY = metrics.riverTopY
-                let riverBottomY = metrics.riverBottomY
-                for col in 0..<9 {
-                    let x = left + CGFloat(col) * cell
-                    if col == 0 || col == 8 {
-                        var vLine = Path()
-                        vLine.move(to: CGPoint(x: x, y: top))
-                        vLine.addLine(to: CGPoint(x: x, y: bottom))
-                        context.stroke(vLine, with: .color(lineColor), lineWidth: 1.55)
-                    } else {
-                        var upper = Path()
-                        upper.move(to: CGPoint(x: x, y: top))
-                        upper.addLine(to: CGPoint(x: x, y: riverTopY))
-                        context.stroke(upper, with: .color(lineColor), lineWidth: 1.05)
-
-                        var lower = Path()
-                        lower.move(to: CGPoint(x: x, y: riverBottomY))
-                        lower.addLine(to: CGPoint(x: x, y: bottom))
-                        context.stroke(lower, with: .color(lineColor), lineWidth: 1.05)
-                    }
-                }
-
-                // 上下九宫格斜线
-                func drawPalaceDiagonals(startRow: Int) {
-                    let pLeft = left + 3.0 * cell
-                    let pRight = left + 5.0 * cell
-                    let pTop = metrics.yForDisplayRow(startRow)
-                    let pBottom = metrics.yForDisplayRow(startRow + 2)
-
-                    var d1 = Path()
-                    d1.move(to: CGPoint(x: pLeft, y: pTop))
-                    d1.addLine(to: CGPoint(x: pRight, y: pBottom))
-                    context.stroke(d1, with: .color(lineColor.opacity(0.9)), lineWidth: 1.05)
-
-                    var d2 = Path()
-                    d2.move(to: CGPoint(x: pRight, y: pTop))
-                    d2.addLine(to: CGPoint(x: pLeft, y: pBottom))
-                    context.stroke(d2, with: .color(lineColor.opacity(0.9)), lineWidth: 1.05)
-                }
-                drawPalaceDiagonals(startRow: 0)
-                drawPalaceDiagonals(startRow: 7)
-
-                // 炮位与兵/卒位星位折角标记
-                func drawPositionMark(col: Int, row: Int) {
-                    let cx = left + CGFloat(col) * cell
-                    let cy = metrics.yForDisplayRow(row)
-                    let gap: CGFloat = max(2.8, cell * 0.085)
-                    let arm: CGFloat = max(5.0, cell * 0.16)
-
-                    func drawCorner(dx: CGFloat, dy: CGFloat) {
-                        var p = Path()
-                        p.move(to: CGPoint(x: cx + dx * (gap + arm), y: cy + dy * gap))
-                        p.addLine(to: CGPoint(x: cx + dx * gap, y: cy + dy * gap))
-                        p.addLine(to: CGPoint(x: cx + dx * gap, y: cy + dy * (gap + arm)))
-                        context.stroke(p, with: .color(lineColor.opacity(0.82)), lineWidth: 1.0)
-                    }
-
-                    if col > 0 {
-                        drawCorner(dx: -1, dy: -1)
-                        drawCorner(dx: -1, dy: 1)
-                    }
-                    if col < 8 {
-                        drawCorner(dx: 1, dy: -1)
-                        drawCorner(dx: 1, dy: 1)
-                    }
-                }
-
-                let starPositions: [(Int, Int)] = [
-                    (1, 2), (7, 2), (1, 7), (7, 7),
-                    (0, 3), (2, 3), (4, 3), (6, 3), (8, 3),
-                    (0, 6), (2, 6), (4, 6), (6, 6), (8, 6)
-                ]
-                for (c, r) in starPositions {
-                    drawPositionMark(col: c, row: r)
-                }
-            }
-
-            // 「楚河」「汉界」书法国风字体（居中落在加宽河界无遮挡区，过河兵/卒绝不压字）
-            let leftText = flipped ? "汉界" : "楚河"
-            let rightText = flipped ? "楚河" : "汉界"
-            let fontSize = max(14, metrics.cellSize * 0.39)
-
-            Text(leftText)
-                .font(XiangqiTheme.riverFont(size: fontSize))
-                .foregroundStyle(XiangqiTheme.boardLineColor.opacity(0.84))
-                .tracking(3.5)
-                .position(x: metrics.paddingX + 2.0 * metrics.cellSize, y: metrics.riverTextCenterY)
-
-            Text(rightText)
-                .font(XiangqiTheme.riverFont(size: fontSize))
-                .foregroundStyle(XiangqiTheme.boardLineColor.opacity(0.84))
-                .tracking(3.5)
-                .position(x: metrics.paddingX + 6.0 * metrics.cellSize, y: metrics.riverTextCenterY)
-        }
+        Image("board_bamboo")
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fill)
+            .frame(width: metrics.boardWidth, height: metrics.boardHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .stroke(XiangqiTheme.boardOuterGroove.opacity(0.45), lineWidth: 1.0)
+            )
+            .shadow(color: Color(red: 0.36, green: 0.24, blue: 0.10).opacity(0.24), radius: 10, x: 0, y: 5)
     }
 }
 
-// MARK: - 高清 2.5D 立体实木棋子（圆柱实木厚度 + 倒角木纹 + 左上高光弧边 + 阴刻凹陷漆字）
+// MARK: - 高清 2.5D 实木棋子视图（导入切图 + 选中金色高亮环 + 柔和底部投影）
 
 public struct XiangqiPieceView: View {
     public let piece: Piece
@@ -502,168 +348,49 @@ public struct XiangqiPieceView: View {
     public let isLifted: Bool
 
     public var body: some View {
-        let isRed = (piece.color == .red)
-        let glyphColor = isRed
-            ? Color(red: 0.678, green: 0.122, blue: 0.090)   // 朱红漆色
-            : Color(red: 0.090, green: 0.082, blue: 0.075)   // 曜石墨黑
-        let thickness = diameter * 0.11
         let liftOffset: CGFloat = isLifted ? -3.5 : (isSelected ? -2.0 : 0.0)
 
         ZStack {
             // 1. 选中状态金色发光外环
             if isSelected {
                 Circle()
-                    .fill(XiangqiTheme.goldHighlight.opacity(0.36))
+                    .fill(XiangqiTheme.goldHighlight.opacity(0.42))
                     .frame(width: diameter * 1.24, height: diameter * 1.24)
                     .blur(radius: 3.5)
-                    .offset(y: thickness * 0.35 + liftOffset)
+                    .offset(y: liftOffset)
 
                 Circle()
-                    .stroke(XiangqiTheme.goldHighlight, lineWidth: 2.5)
-                    .frame(width: diameter * 1.09, height: diameter * 1.09)
-                    .offset(y: thickness * 0.25 + liftOffset)
+                    .stroke(XiangqiTheme.goldHighlight, lineWidth: 2.6)
+                    .frame(width: diameter * 1.08, height: diameter * 1.08)
+                    .offset(y: liftOffset)
             }
 
-            // 2. 棋盘底部柔和投射阴影（体现 2.5D 实体厚度与悬浮感）
+            // 2. 棋盘底部柔和投射阴影
             Ellipse()
                 .fill(
                     RadialGradient(
                         colors: [
-                            Color(red: 0.24, green: 0.15, blue: 0.05).opacity(isLifted ? 0.34 : (isSelected ? 0.38 : 0.34)),
-                            Color(red: 0.24, green: 0.15, blue: 0.05).opacity(0.0)
+                            Color(red: 0.22, green: 0.13, blue: 0.04).opacity(isLifted ? 0.38 : (isSelected ? 0.40 : 0.32)),
+                            Color(red: 0.22, green: 0.13, blue: 0.04).opacity(0.0)
                         ],
                         center: .center,
-                        startRadius: diameter * 0.12,
-                        endRadius: diameter * 0.56
+                        startRadius: diameter * 0.10,
+                        endRadius: diameter * 0.54
                     )
                 )
-                .frame(width: diameter * 1.08, height: diameter * 0.94)
+                .frame(width: diameter * 1.04, height: diameter * 0.90)
                 .offset(
                     x: isLifted ? 2.5 : 1.2,
-                    y: thickness + (isLifted ? 7.5 : (isSelected ? 5.2 : 3.2))
+                    y: isLifted ? 7.0 : (isSelected ? 4.8 : 2.8)
                 )
 
-            // 3. 厚重圆柱体木质侧壁（榉木/红木立体侧边）
-            Circle()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.855, green: 0.694, blue: 0.467), // 左受光榉木
-                            Color(red: 0.725, green: 0.533, blue: 0.310), // 中部温润木色
-                            Color(red: 0.533, green: 0.365, blue: 0.192)  // 右暗部红木阴影
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
+            // 3. 高清 2.5D 实木棋子切图
+            Image(piece.assetName)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
                 .frame(width: diameter, height: diameter)
-                .overlay(
-                    Circle()
-                        .stroke(Color(red: 0.420, green: 0.275, blue: 0.137).opacity(0.85), lineWidth: 1.0)
-                )
-                .offset(y: thickness + liftOffset)
-
-            // 4. 棋子顶面（倒角边缘 + 顶面细微木纹 + 左上高光弧边）
-            ZStack {
-                // 外倒角斜面环
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.988, green: 0.941, blue: 0.835),
-                                Color(red: 0.859, green: 0.710, blue: 0.494),
-                                Color(red: 0.714, green: 0.537, blue: 0.325)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: diameter, height: diameter)
-
-                // 顶面温润实木基底
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 0.992, green: 0.957, blue: 0.875),
-                                Color(red: 0.957, green: 0.886, blue: 0.745),
-                                Color(red: 0.878, green: 0.753, blue: 0.557)
-                            ],
-                            center: .init(x: 0.32, y: 0.26),
-                            startRadius: diameter * 0.05,
-                            endRadius: diameter * 0.62
-                        )
-                    )
-                    .frame(width: diameter * 0.93, height: diameter * 0.93)
-
-                // 顶面细微实木年轮纹路
-                Canvas { context, size in
-                    let grainColor = Color(red: 0.56, green: 0.38, blue: 0.18).opacity(0.065)
-                    for i in 0..<7 {
-                        let y = size.height * (0.16 + CGFloat(i) * 0.115)
-                        var path = Path()
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addQuadCurve(
-                            to: CGPoint(x: size.width, y: y + (i % 2 == 0 ? 1.8 : -1.5)),
-                            control: CGPoint(x: size.width * 0.5, y: y + (i % 2 == 0 ? -2.2 : 2.2))
-                        )
-                        context.stroke(path, with: .color(grainColor), lineWidth: 0.9)
-                    }
-                }
-                .frame(width: diameter * 0.92, height: diameter * 0.92)
-                .clipShape(Circle())
-
-                // 顶部左上侧细腻高光弧边（Specular Highlight）
-                Circle()
-                    .trim(from: 0.54, to: 0.84)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(0.0),
-                                Color.white.opacity(0.76),
-                                Color.white.opacity(0.18)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        style: StrokeStyle(lineWidth: max(1.4, diameter * 0.042), lineCap: .round)
-                    )
-                    .frame(width: diameter * 0.92, height: diameter * 0.92)
-
-                // 阴刻内凹双圈（右下受光高光 + 主刻槽环）
-                Circle()
-                    .stroke(Color.white.opacity(0.52), lineWidth: 1.0)
-                    .frame(width: diameter * 0.79, height: diameter * 0.79)
-                    .offset(x: 0.6, y: 0.7)
-
-                Circle()
-                    .stroke(glyphColor.opacity(isRed ? 0.62 : 0.52), lineWidth: 1.2)
-                    .frame(width: diameter * 0.79, height: diameter * 0.79)
-
-                // 阴刻凹陷加粗漆字（浅色底边反光 + 深色内槽 + 锐利主漆字）
-                let fontSize = diameter * 0.56
-                Text(piece.character)
-                    .font(XiangqiTheme.pieceFont(size: fontSize))
-                    .foregroundStyle(Color(red: 1.0, green: 0.976, blue: 0.910).opacity(0.72))
-                    .offset(x: 0.7, y: 0.9)
-
-                Text(piece.character)
-                    .font(XiangqiTheme.pieceFont(size: fontSize))
-                    .foregroundStyle(Color.black.opacity(isRed ? 0.24 : 0.32))
-                    .offset(x: -0.45, y: -0.55)
-
-                Text(piece.character)
-                    .font(XiangqiTheme.pieceFont(size: fontSize))
-                    .foregroundStyle(glyphColor)
-                    .minimumScaleFactor(0.75)
-                    .offset(y: -0.3)
-            }
-            .overlay(
-                Circle()
-                    .stroke(Color(red: 0.588, green: 0.427, blue: 0.239).opacity(0.72), lineWidth: 0.9)
-                    .frame(width: diameter, height: diameter)
-            )
-            .offset(y: liftOffset)
+                .offset(y: liftOffset)
         }
         .scaleEffect(isLifted ? 1.13 : (isSelected ? 1.06 : 1.0))
     }

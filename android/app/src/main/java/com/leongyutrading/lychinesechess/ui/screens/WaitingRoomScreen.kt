@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -193,16 +194,44 @@ fun WaitingRoomScreen(
                         MiniPieceToken(character = "帅", isRed = true, size = 56.dp)
                     }
 
-                    Text(
-                        text = "已创建房间 · 执红先手",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = XiangqiColors.Vermilion,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(XiangqiColors.ParchmentTint)
-                            .padding(horizontal = 14.dp, vertical = 6.dp)
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "已创建房间 · 执红先手",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = XiangqiColors.Vermilion,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.ParchmentTint)
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(XiangqiColors.CardBg)
+                                .border(1.dp, XiangqiColors.CardSelectedBorder.copy(alpha = 0.55f), RoundedCornerShape(50))
+                                .padding(horizontal = 13.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Schedule,
+                                contentDescription = null,
+                                tint = XiangqiColors.BoardLine,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = uiState.activeTimeControl.summaryText,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = XiangqiColors.InkPrimary
+                            )
+                        }
+                    }
 
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("房间号", fontSize = 14.sp, color = XiangqiColors.InkSecondary)

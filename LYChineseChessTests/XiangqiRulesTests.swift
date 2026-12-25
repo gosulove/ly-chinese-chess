@@ -168,4 +168,87 @@ final class XiangqiRulesTests: XCTestCase {
         XCTAssertEqual(decoded.to, CoordinatePayload(x: 4, y: 7))
         XCTAssertEqual(decoded.ucci, "h2e2")
     }
+
+    func testPerpetualCheckIsLossNotDraw() {
+        // 红车反复左右将军黑将 3 次，必须判定为「长将违规 · 判负」（黑胜），而非重复局面和棋
+        let fen = "4k4/9/9/9/9/3R5/9/9/9/3K5 w - - 0 1"
+        guard var board = XiangqiBoard(fen: fen) else {
+            return XCTFail("Invalid FEN")
+        }
+        let moves = [
+            "d4e4", "e9f9",
+            "e4f4", "f9e9",
+            "f4e4", "e9f9",
+            "e4f4", "f9e9",
+            "f4e4"
+        ]
+        for ucci in moves {
+            guard let m = ChessMove.from(ucci: ucci),
+                  let legal = XiangqiRules.validateMove(from: m.from, to: m.to, in: board) else {
+                return XCTFail("Invalid move \(ucci)")
+            }
+            board.makeMove(legal)
+        }
+        XCTAssertEqual(board.currentPositionRepetitionCount(), 3)
+        XCTAssertEqual(
+            XiangqiRules.evaluateStatus(for: board),
+            .finished(winner: .black, reason: .perpetualCheckLoss)
+        )
+    }
+
+    func testDeadPositionAndSixtyMoveNaturalLimitDraw() {
+        // 仅剩将帅、士象与未过河兵 -> 立即自动判和
+        let deadFen = "3aka3/9/4b4/9/9/9/4P4/4B4/9/3AKA3 w - - 0 1"
+        guard let deadBoard = XiangqiBoard(fen: deadFen) else {
+            return XCTFail("Invalid dead FEN")
+        }
+        XCTAssertEqual(deadBoard.attackingPieceCount, 0)
+        XCTAssertEqual(
+            XiangqiRules.evaluateStatus(for: deadBoard),
+            .finished(winner: nil, reason: .insufficientMaterialDraw)
+        )
+
+        // 连续 60 回合（120 步）无吃子 -> 自然限着自动判和
+        let sixtyFen = "4k4/9/9/9/9/4R4/9/9/9/3K5 w - - 120 65"
+        guard let sixtyBoard = XiangqiBoard(fen: sixtyFen) else {
+            return XCTFail("Invalid sixty-move FEN")
+        }
+        XCTAssertEqual(
+            XiangqiRules.evaluateStatus(for: sixtyBoard),
+            .finished(winner: nil, reason: .sixtyMoveDraw)
+        )
+    }
+
+    func testAIAvoidsPerpetualCheckViolation() async {
+        // 红方仅剩单车处于劣势（黑方多车炮在 a9/b9），已经重复将军 2 次；若再走 f4e4 将触发第 3 次长将判负
+        let fen = "rc2k4/9/9/9/9/3R5/9/9/9/3K5 w - - 0 1"
+        guard var board = XiangqiBoard(fen: fen) else {
+            return XCTFail("Invalid FEN")
+        }
+        let setupMoves = [
+            "d4e4", "e9f9",
+            "e4f4", "f9e9",
+            "f4e4", "e9f9",
+            "e4f4", "f9e9"
+        ]
+        for ucci in setupMoves {
+            guard let m = ChessMove.from(ucci: ucci),
+                  let legal = XiangqiRules.validateMove(from: m.from, to: m.to, in: board) else {
+                return XCTFail("Invalid setup move \(ucci)")
+            }
+            board.makeMove(legal)
+        }
+
+        let ai = XiangqiAI()
+        let result = await ai.findBestMove(for: board, difficulty: .medium)
+        guard let chosen = result?.move else {
+            return XCTFail("AI should find a legal non-perpetual-check move")
+        }
+        var after = board
+        after.makeMove(chosen)
+        XCTAssertNotEqual(
+            XiangqiRules.evaluateStatus(for: after),
+            .finished(winner: .black, reason: .perpetualCheckLoss)
+        )
+    }
 }

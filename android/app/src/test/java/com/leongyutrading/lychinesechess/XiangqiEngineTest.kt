@@ -96,4 +96,65 @@ class XiangqiEngineTest {
         assertEquals("业余高手", RankTier.forElo(1550).title)
         assertEquals("棋坛名家", RankTier.forElo(1750).title)
     }
+
+    @Test
+    fun perpetualCheckIsLossNotDraw() {
+        val board = XiangqiBoard.fromFen("4k4/9/9/9/9/3R5/9/9/9/3K5 w - - 0 1")!!
+        val moves = listOf(
+            "d4e4", "e9f9",
+            "e4f4", "f9e9",
+            "f4e4", "e9f9",
+            "e4f4", "f9e9",
+            "f4e4"
+        )
+        for (ucci in moves) {
+            val m = ChessMove.fromUcci(ucci)!!
+            val legal = XiangqiRules.validateMove(m.from, m.to, board)!!
+            board.makeMove(legal)
+        }
+        assertEquals(3, board.currentPositionRepetitionCount())
+        assertEquals(
+            GameStatus.Finished(PieceColor.BLACK, GameEndReason.PERPETUAL_CHECK_LOSS),
+            XiangqiRules.evaluateStatus(board)
+        )
+    }
+
+    @Test
+    fun deadPositionAndSixtyMoveNaturalLimitDraw() {
+        val deadBoard = XiangqiBoard.fromFen("3aka3/9/4b4/9/9/9/4P4/4B4/9/3AKA3 w - - 0 1")!!
+        assertEquals(0, deadBoard.attackingPieceCount)
+        assertEquals(
+            GameStatus.Finished(null, GameEndReason.INSUFFICIENT_MATERIAL_DRAW),
+            XiangqiRules.evaluateStatus(deadBoard)
+        )
+
+        val sixtyBoard = XiangqiBoard.fromFen("4k4/9/9/9/9/4R4/9/9/9/3K5 w - - 120 65")!!
+        assertEquals(
+            GameStatus.Finished(null, GameEndReason.SIXTY_MOVE_DRAW),
+            XiangqiRules.evaluateStatus(sixtyBoard)
+        )
+    }
+
+    @Test
+    fun aiAvoidsPerpetualCheckViolation() = runTest {
+        val board = XiangqiBoard.fromFen("rc2k4/9/9/9/9/3R5/9/9/9/3K5 w - - 0 1")!!
+        val setupMoves = listOf(
+            "d4e4", "e9f9",
+            "e4f4", "f9e9",
+            "f4e4", "e9f9",
+            "e4f4", "f9e9"
+        )
+        for (ucci in setupMoves) {
+            val m = ChessMove.fromUcci(ucci)!!
+            board.makeMove(XiangqiRules.validateMove(m.from, m.to, board)!!)
+        }
+        val ai = XiangqiAI()
+        val chosen = ai.findBestMove(board, AIDifficulty.MEDIUM)
+        assertNotNull(chosen)
+        val after = board.copy().apply { makeMove(chosen!!.move) }
+        assertTrue(
+            XiangqiRules.evaluateStatus(after) !=
+                GameStatus.Finished(PieceColor.BLACK, GameEndReason.PERPETUAL_CHECK_LOSS)
+        )
+    }
 }

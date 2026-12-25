@@ -178,6 +178,52 @@ object XiangqiRules {
     fun validateMove(from: BoardPos, to: BoardPos, board: XiangqiBoard): ChessMove? =
         legalMovesFrom(from, board).firstOrNull { it.to == to }
 
+    /**
+     * 检测长将违规方：在重复局面循环中单方连续每步将军达到 minOccurrences 次时，禁止判和，判将军方长将违规负
+     */
+    fun perpetualCheckLoser(board: XiangqiBoard, minOccurrences: Int = 3): PieceColor? {
+        val hashes = board.positionHashHistory
+        val checks = board.checkHistory
+        val n = hashes.size
+        if (n < 5 || checks.size != n) return null
+
+        val currentHash = board.zobristHash
+        val matchIndices = ArrayList<Int>(4)
+        for (i in 0 until n) {
+            if (hashes[i] == currentHash) matchIndices.add(i)
+        }
+        if (matchIndices.size < minOccurrences) return null
+
+        val lastIdx = n - 1
+        val startIdx = matchIndices[matchIndices.size - minOccurrences]
+        if (startIdx >= lastIdx) return null
+
+        val lastMover = board.sideToMove.opposite
+        val currentSide = board.sideToMove
+
+        var lastMoverMoves = 0
+        var lastMoverAllChecks = true
+        var currentSideMoves = 0
+        var currentSideAllChecks = true
+
+        for (k in (startIdx + 1)..lastIdx) {
+            if ((lastIdx - k) % 2 == 0) {
+                lastMoverMoves++
+                if (!checks[k]) lastMoverAllChecks = false
+            } else {
+                currentSideMoves++
+                if (!checks[k]) currentSideAllChecks = false
+            }
+        }
+
+        val lastMoverPerpetual = lastMoverMoves > 0 && lastMoverAllChecks
+        val currentSidePerpetual = currentSideMoves > 0 && currentSideAllChecks
+
+        if (lastMoverPerpetual && !currentSidePerpetual) return lastMover
+        if (currentSidePerpetual && !lastMoverPerpetual) return currentSide
+        return null
+    }
+
     fun evaluateStatus(board: XiangqiBoard): GameStatus {
         val current = board.sideToMove
         val legal = generateLegalMoves(current, board)
@@ -190,6 +236,10 @@ object XiangqiRules {
             }
         }
         if (board.currentPositionRepetitionCount() >= 3) {
+            val violator = perpetualCheckLoser(board, minOccurrences = 3)
+            if (violator != null) {
+                return GameStatus.Finished(violator.opposite, GameEndReason.PERPETUAL_CHECK_LOSS)
+            }
             return GameStatus.Finished(null, GameEndReason.REPETITION_DRAW)
         }
         if (board.halfMoveClock >= 120) {

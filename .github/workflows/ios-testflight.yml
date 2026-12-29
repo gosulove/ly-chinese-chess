@@ -13,6 +13,14 @@ on:
         description: "CFBundleVersion (Build Number, defaults to auto incremented)"
         required: false
         default: ""
+      runner:
+        description: "GitHub Actions macOS runner"
+        required: false
+        default: "macos-26-intel"
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-26
 
 concurrency:
   group: ios-testflight-${{ github.ref }}
@@ -21,7 +29,7 @@ concurrency:
 jobs:
   build_and_upload:
     name: Build, Test & Upload TestFlight
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 45
 
     steps:

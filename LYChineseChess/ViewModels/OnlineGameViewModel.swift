@@ -671,22 +671,37 @@ public final class OnlineGameViewModel: ObservableObject {
     }
 
     private func applyMoveToBoard(_ move: ChessMove) {
+        let attacker = board.piece(at: move.from)
         let captured = move.capturedPiece ?? board.piece(at: move.to)
         board.makeMove(move)
         lastMove = move
         clearSelection()
         // 走子后重置步时，局时自然暂停在剩余值
         currentMoveRemainingSeconds = activeTimeControl.moveTimeSeconds
-        if let captured {
-            triggerCaptureEffect(at: move.to, capturedPiece: captured)
+        if let captured, let attacker {
+            triggerCaptureEffect(from: move.from, to: move.to, attacker: attacker, capturedPiece: captured)
         }
         status = XiangqiRules.evaluateStatus(for: board)
 
         switch status {
         case .finished(let winner, let reason):
+            if captured != nil {
+                SoundHapticManager.shared.play(
+                    .capture,
+                    soundEnabled: ratingStore.soundEnabled,
+                    hapticsEnabled: ratingStore.hapticsEnabled
+                )
+            }
             finishOnlineMatch(winner: winner, reason: reason)
 
         case .check:
+            if captured != nil {
+                SoundHapticManager.shared.play(
+                    .capture,
+                    soundEnabled: ratingStore.soundEnabled,
+                    hapticsEnabled: ratingStore.hapticsEnabled
+                )
+            }
             SoundHapticManager.shared.play(
                 .check,
                 soundEnabled: ratingStore.soundEnabled,
@@ -704,12 +719,22 @@ public final class OnlineGameViewModel: ObservableObject {
         }
     }
 
-    private func triggerCaptureEffect(at position: BoardPosition, capturedPiece: Piece) {
+    private func triggerCaptureEffect(
+        from fromPos: BoardPosition,
+        to position: BoardPosition,
+        attacker: Piece,
+        capturedPiece: Piece
+    ) {
         captureEffectTask?.cancel()
-        let event = CaptureEffectEvent(position: position, capturedPiece: capturedPiece)
+        let event = CaptureEffectEvent(
+            fromPosition: fromPos,
+            position: position,
+            attackerPiece: attacker,
+            capturedPiece: capturedPiece
+        )
         activeCaptureEffect = event
         captureEffectTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 380_000_000)
+            try? await Task.sleep(nanoseconds: 560_000_000)
             guard let self, !Task.isCancelled else { return }
             if self.activeCaptureEffect?.id == event.id {
                 self.activeCaptureEffect = nil

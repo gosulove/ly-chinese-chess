@@ -120,6 +120,7 @@ fun AISetupScreen(
                             AIDifficulty.EASY -> 1
                             AIDifficulty.MEDIUM -> 2
                             AIDifficulty.HARD -> 3
+                            AIDifficulty.MASTER -> 4
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -176,10 +177,11 @@ fun AISetupScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                MiniPieceToken("车", isRed = true, size = 23.dp, dimmed = lit < 1)
-                                MiniPieceToken("马", isRed = true, size = 23.dp, dimmed = lit < 2)
-                                MiniPieceToken("帅", isRed = true, size = 23.dp, dimmed = lit < 3)
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                MiniPieceToken("车", isRed = true, size = 20.dp, dimmed = lit < 1)
+                                MiniPieceToken("马", isRed = true, size = 20.dp, dimmed = lit < 2)
+                                MiniPieceToken("炮", isRed = true, size = 20.dp, dimmed = lit < 3)
+                                MiniPieceToken("帅", isRed = true, size = 20.dp, dimmed = lit < 4)
                             }
                         }
                     }

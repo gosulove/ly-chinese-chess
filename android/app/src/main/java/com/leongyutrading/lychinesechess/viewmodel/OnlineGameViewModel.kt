@@ -633,6 +633,7 @@ class OnlineGameController(
     }
 
     private fun applyMoveToBoard(move: ChessMove) {
+        val attacker = board.pieceAt(move.from)
         val captured = move.capturedPiece ?: board.pieceAt(move.to)
         board.makeMove(move)
         val nextStatus = XiangqiRules.evaluateStatus(board)
@@ -649,12 +650,16 @@ class OnlineGameController(
             // 走子后重置步时，局时暂停在剩余值
             currentMoveRemainingSeconds = currentState.activeTimeControl.moveTimeSeconds
         )
-        if (captured != null) {
-            triggerCaptureEffect(move.to, captured)
+        if (captured != null && attacker != null) {
+            triggerCaptureEffect(move.from, move.to, attacker, captured)
         }
         when (nextStatus) {
-            is GameStatus.Finished -> finishMatch(nextStatus.winner, nextStatus.reason)
+            is GameStatus.Finished -> {
+                if (captured != null) playEffect(SoundHapticManager.Effect.CAPTURE)
+                finishMatch(nextStatus.winner, nextStatus.reason)
+            }
             is GameStatus.Check -> {
+                if (captured != null) playEffect(SoundHapticManager.Effect.CAPTURE)
                 playEffect(SoundHapticManager.Effect.CHECK)
                 triggerCheckBanner()
             }
@@ -665,12 +670,22 @@ class OnlineGameController(
         }
     }
 
-    private fun triggerCaptureEffect(position: BoardPos, capturedPiece: Piece) {
+    private fun triggerCaptureEffect(
+        fromPos: BoardPos,
+        position: BoardPos,
+        attacker: Piece,
+        capturedPiece: Piece
+    ) {
         captureEffectJob?.cancel()
-        val event = CaptureEffectEvent(position = position, capturedPiece = capturedPiece)
+        val event = CaptureEffectEvent(
+            fromPosition = fromPos,
+            position = position,
+            attackerPiece = attacker,
+            capturedPiece = capturedPiece
+        )
         _uiState.value = _uiState.value.copy(activeCaptureEffect = event)
         captureEffectJob = scope.launch {
-            delay(380L)
+            delay(560L)
             if (!isActive) return@launch
             if (_uiState.value.activeCaptureEffect?.id == event.id) {
                 _uiState.value = _uiState.value.copy(activeCaptureEffect = null)

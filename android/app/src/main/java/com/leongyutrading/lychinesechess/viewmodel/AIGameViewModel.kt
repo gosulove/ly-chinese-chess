@@ -252,6 +252,7 @@ class AIGameController(
     }
 
     private fun commitMove(move: ChessMove, byPlayer: Boolean) {
+        val attacker = board.pieceAt(move.from)
         val captured = move.capturedPiece ?: board.pieceAt(move.to)
         board.makeMove(move)
         hintJob?.cancel()
@@ -269,16 +270,18 @@ class AIGameController(
             halfMoveClock = board.halfMoveClock,
             evaluationScore = XiangqiEvaluator.displayScoreForRed(board)
         )
-        if (captured != null) {
-            triggerCaptureEffect(move.to, captured)
+        if (captured != null && attacker != null) {
+            triggerCaptureEffect(move.from, move.to, attacker, captured)
         }
 
         when (nextStatus) {
             is GameStatus.Finished -> {
+                if (captured != null) playEffect(SoundHapticManager.Effect.CAPTURE)
                 finishGame(nextStatus.winner, nextStatus.reason)
                 return
             }
             is GameStatus.Check -> {
+                if (captured != null) playEffect(SoundHapticManager.Effect.CAPTURE)
                 playEffect(SoundHapticManager.Effect.CHECK)
                 triggerCheckBanner()
             }
@@ -293,12 +296,22 @@ class AIGameController(
         }
     }
 
-    private fun triggerCaptureEffect(position: BoardPos, capturedPiece: Piece) {
+    private fun triggerCaptureEffect(
+        fromPos: BoardPos,
+        position: BoardPos,
+        attacker: Piece,
+        capturedPiece: Piece
+    ) {
         captureEffectJob?.cancel()
-        val event = CaptureEffectEvent(position = position, capturedPiece = capturedPiece)
+        val event = CaptureEffectEvent(
+            fromPosition = fromPos,
+            position = position,
+            attackerPiece = attacker,
+            capturedPiece = capturedPiece
+        )
         _uiState.value = _uiState.value.copy(activeCaptureEffect = event)
         captureEffectJob = scope.launch {
-            delay(380L)
+            delay(560L)
             if (!isActive) return@launch
             if (_uiState.value.activeCaptureEffect?.id == event.id) {
                 _uiState.value = _uiState.value.copy(activeCaptureEffect = null)
@@ -317,11 +330,21 @@ class AIGameController(
 
         aiJob = scope.launch {
             val startMs = System.currentTimeMillis()
-            val result = ai.findBestMove(snapshot, diff)
+            val result = ai.findBestMove(snapshot, diff) { depth, elapsed ->
+                scope.launch {
+                    val cur = _uiState.value
+                    if (cur.isAIThinking) {
+                        _uiState.value = cur.copy(
+                            aiStatusLine = "思考中 · 深度 %d 层 · %.1fs".format(depth, elapsed)
+                        )
+                    }
+                }
+            }
             val minDelay = when (diff) {
                 AIDifficulty.EASY -> 140L
-                AIDifficulty.MEDIUM -> 300L
-                AIDifficulty.HARD -> 350L
+                AIDifficulty.MEDIUM -> 280L
+                AIDifficulty.HARD -> 320L
+                AIDifficulty.MASTER -> 350L
             }
             val elapsed = System.currentTimeMillis() - startMs
             if (elapsed < minDelay) {
@@ -340,7 +363,7 @@ class AIGameController(
             val statusStr = if (result.usedOpeningBook) {
                 "开局库 · %.1fs".format(shownSec)
             } else {
-                "深度 %d层 · %.1fs".format(result.depth, shownSec)
+                "深度 %d 层 · %.1fs".format(result.depth, shownSec)
             }
             _uiState.value = _uiState.value.copy(isAIThinking = false, aiStatusLine = statusStr)
             commitMove(result.move, byPlayer = false)

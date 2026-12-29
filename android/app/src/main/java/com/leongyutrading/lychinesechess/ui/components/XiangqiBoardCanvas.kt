@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -54,8 +55,10 @@ import com.leongyutrading.lychinesechess.core.model.ChessMove
 import com.leongyutrading.lychinesechess.core.model.Piece
 import com.leongyutrading.lychinesechess.core.model.PieceColor
 import com.leongyutrading.lychinesechess.ui.theme.XiangqiColors
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -128,14 +131,14 @@ fun XiangqiBoardCanvas(
     var dragCurrentPt by remember { mutableStateOf(Offset.Zero) }
     var dragHoverTarget by remember { mutableStateOf<BoardPos?>(null) }
 
-    // 0.32s 吃子动效进度（0 -> 1）
+    // 0.52s 强化吃子动效进度（0 -> 1 线性推进，内部按精确毫秒阶段编排）
     val captureProgress = remember { Animatable(1f) }
     LaunchedEffect(captureEffect?.id) {
         if (captureEffect != null) {
             captureProgress.snapTo(0f)
             captureProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = 520, easing = LinearEasing)
             )
         } else {
             captureProgress.snapTo(1f)
@@ -215,122 +218,140 @@ fun XiangqiBoardCanvas(
         ) {
             val metrics = BoardGeom(size.width, size.height)
             val flipped = playerSide == PieceColor.BLACK
+            val hasActiveCapture = captureEffect != null && captureProgress.value < 0.998f
+            val captureSec = if (hasActiveCapture) captureProgress.value * 0.52f else 0.52f
 
-            // 1. 雕花竹木棋盘底图（board_bamboo）
-            drawBambooBoardImage(metrics, assets.board)
-
-            // 2. 上一手起止标记框
-            if (lastMove != null) {
-                drawCornerBrackets(metrics.point(lastMove.from, flipped), metrics.pieceRadius * 1.96f, XiangqiColors.GoldAccent)
-                drawCornerBrackets(metrics.point(lastMove.to, flipped), metrics.pieceRadius * 1.96f, XiangqiColors.Vermilion.copy(alpha = 0.88f))
+            // 0.09s 撞击瞬间棋盘微震（±2.2dp）
+            var shakeX = 0f
+            var shakeY = 0f
+            if (hasActiveCapture && captureSec >= 0.14f && captureSec < 0.23f) {
+                val u = (captureSec - 0.14f) / 0.09f
+                val amp = 2.2.dp.toPx() * (1f - u)
+                shakeX = amp * sin(u * 28f)
+                shakeY = amp * cos(u * 34f)
             }
 
-            // 3. 提示走法高亮（仅人机模式）
-            if (hintMove != null) {
-                val pFrom = metrics.point(hintMove.from, flipped)
-                val pTo = metrics.point(hintMove.to, flipped)
-                drawLine(
-                    color = XiangqiColors.JadeGreen.copy(alpha = 0.78f),
-                    start = pFrom,
-                    end = pTo,
-                    strokeWidth = 2.6.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-                )
-                drawCircle(
-                    color = XiangqiColors.JadeGreen,
-                    radius = metrics.pieceRadius * 1.08f,
-                    center = pFrom,
-                    style = Stroke(width = 2.6.dp.toPx())
-                )
-                drawCircle(
-                    color = XiangqiColors.JadeGreen.copy(alpha = 0.24f),
-                    radius = metrics.pieceRadius * 0.72f,
-                    center = pTo
-                )
-                drawCircle(
-                    color = XiangqiColors.JadeGreen,
-                    radius = metrics.pieceRadius * 0.72f,
-                    center = pTo,
-                    style = Stroke(width = 2.4.dp.toPx())
-                )
-            }
+            translate(left = shakeX, top = shakeY) {
+                // 1. 雕花竹木棋盘底图（board_bamboo）
+                drawBambooBoardImage(metrics, assets.board)
 
-            // 4. 高清 2.5D 实木棋子切图层
-            for (idx in squares.indices) {
-                val piece = squares[idx] ?: continue
-                val pos = BoardPos.fromIndex(idx)
-                val isDraggingThis = activeDragPos == pos
-                val isSelected = selectedPos == pos && !isDraggingThis
-                val pt = metrics.point(pos, flipped)
+                // 2. 上一手起止标记框
+                if (lastMove != null) {
+                    drawCornerBrackets(metrics.point(lastMove.from, flipped), metrics.pieceRadius * 1.96f, XiangqiColors.GoldAccent)
+                    drawCornerBrackets(metrics.point(lastMove.to, flipped), metrics.pieceRadius * 1.96f, XiangqiColors.Vermilion.copy(alpha = 0.88f))
+                }
 
-                drawWoodPieceBitmap(
-                    bitmap = assets.pieces[piece.drawableName],
-                    center = pt,
-                    radius = metrics.pieceRadius * (if (isSelected) 1.06f else 1.0f),
-                    isSelected = isSelected,
-                    isLifted = false,
-                    alpha = if (isDraggingThis) 0.25f else 1.0f
-                )
-            }
-
-            // 5. 合法落点提示（空位半透明圆点 + 可吃子高亮环）
-            for (target in legalTargets) {
-                val pt = metrics.point(target, flipped)
-                val isCapture = squares.getOrNull(target.index) != null
-                val isHovered = dragHoverTarget == target
-                if (isCapture) {
-                    val col = if (isHovered) XiangqiColors.Vermilion else XiangqiColors.GoldHighlight
-                    drawCircle(color = col.copy(alpha = 0.16f), radius = metrics.pieceRadius * 1.06f, center = pt)
-                    drawCircle(
-                        color = col,
-                        radius = metrics.pieceRadius * 1.06f,
-                        center = pt,
-                        style = Stroke(width = (if (isHovered) 3.4f else 2.6f).dp.toPx())
-                    )
-                } else {
-                    val dotRadius = metrics.pieceRadius * (if (isHovered) 0.40f else 0.30f)
-                    drawCircle(
-                        color = XiangqiColors.GoldAccent.copy(alpha = if (isHovered) 0.90f else 0.75f),
-                        radius = dotRadius,
-                        center = pt
+                // 3. 提示走法高亮（仅人机模式）
+                if (hintMove != null) {
+                    val pFrom = metrics.point(hintMove.from, flipped)
+                    val pTo = metrics.point(hintMove.to, flipped)
+                    drawLine(
+                        color = XiangqiColors.JadeGreen.copy(alpha = 0.78f),
+                        start = pFrom,
+                        end = pTo,
+                        strokeWidth = 2.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
                     )
                     drawCircle(
-                        color = Color.White.copy(alpha = 0.68f),
-                        radius = dotRadius,
-                        center = pt,
-                        style = Stroke(width = 1.dp.toPx())
+                        color = XiangqiColors.JadeGreen,
+                        radius = metrics.pieceRadius * 1.08f,
+                        center = pFrom,
+                        style = Stroke(width = 2.6.dp.toPx())
+                    )
+                    drawCircle(
+                        color = XiangqiColors.JadeGreen.copy(alpha = 0.24f),
+                        radius = metrics.pieceRadius * 0.72f,
+                        center = pTo
+                    )
+                    drawCircle(
+                        color = XiangqiColors.JadeGreen,
+                        radius = metrics.pieceRadius * 0.72f,
+                        center = pTo,
+                        style = Stroke(width = 2.4.dp.toPx())
                     )
                 }
-            }
 
-            // 6. 吃子瞬间 0.32s 利落动效层（冲击波 + 细碎微光 + 被吃子倾斜退场 + 「吃」字浮现）
-            if (captureEffect != null && captureProgress.value < 0.995f) {
-                val center = metrics.point(captureEffect.position, flipped)
-                drawCaptureEffect(
-                    event = captureEffect,
-                    capturedBitmap = assets.pieces[captureEffect.capturedPiece.drawableName],
-                    center = center,
-                    pieceRadius = metrics.pieceRadius,
-                    progress = captureProgress.value,
-                    glyphPaint = captureGlyphPaint
-                )
-            }
+                // 4. 高清 2.5D 实木棋子切图层
+                for (idx in squares.indices) {
+                    val piece = squares[idx] ?: continue
+                    val pos = BoardPos.fromIndex(idx)
+                    if (hasActiveCapture && captureEffect?.position == pos && captureSec < 0.255f) {
+                        continue
+                    }
+                    val isDraggingThis = activeDragPos == pos
+                    val isSelected = selectedPos == pos && !isDraggingThis
+                    val pt = metrics.point(pos, flipped)
 
-            // 7. 正在拖拽中的浮起 2.5D 棋子
-            val dragPos = activeDragPos
-            if (dragPos != null) {
-                val dragPiece = squares.getOrNull(dragPos.index)
-                if (dragPiece != null) {
-                    val liftedCenter = Offset(dragCurrentPt.x, dragCurrentPt.y - metrics.cellSize * 0.32f)
                     drawWoodPieceBitmap(
-                        bitmap = assets.pieces[dragPiece.drawableName],
-                        center = liftedCenter,
-                        radius = metrics.pieceRadius * 1.13f,
-                        isSelected = true,
-                        isLifted = true,
-                        alpha = 1.0f
+                        bitmap = assets.pieces[piece.drawableName],
+                        center = pt,
+                        radius = metrics.pieceRadius * (if (isSelected) 1.06f else 1.0f),
+                        isSelected = isSelected,
+                        isLifted = false,
+                        alpha = if (isDraggingThis) 0.25f else 1.0f
                     )
+                }
+
+                // 5. 合法落点提示（空位半透明圆点 + 可吃子高亮环）
+                for (target in legalTargets) {
+                    val pt = metrics.point(target, flipped)
+                    val isCapture = squares.getOrNull(target.index) != null
+                    val isHovered = dragHoverTarget == target
+                    if (isCapture) {
+                        val col = if (isHovered) XiangqiColors.Vermilion else XiangqiColors.GoldHighlight
+                        drawCircle(color = col.copy(alpha = 0.16f), radius = metrics.pieceRadius * 1.06f, center = pt)
+                        drawCircle(
+                            color = col,
+                            radius = metrics.pieceRadius * 1.06f,
+                            center = pt,
+                            style = Stroke(width = (if (isHovered) 3.4f else 2.6f).dp.toPx())
+                        )
+                    } else {
+                        val dotRadius = metrics.pieceRadius * (if (isHovered) 0.40f else 0.30f)
+                        drawCircle(
+                            color = XiangqiColors.GoldAccent.copy(alpha = if (isHovered) 0.90f else 0.75f),
+                            radius = dotRadius,
+                            center = pt
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.68f),
+                            radius = dotRadius,
+                            center = pt,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
+
+                // 6. 吃子 0.52s 强化动效层（攻方放大拍下回弹 + 被吃子弹开旋转 + 双层金色冲击波 + 12 碎光 + 放大「吃」字悬停）
+                if (hasActiveCapture && captureEffect != null) {
+                    drawCaptureEffect(
+                        attackerBitmap = assets.pieces[captureEffect.attackerPiece.drawableName],
+                        capturedBitmap = assets.pieces[captureEffect.capturedPiece.drawableName],
+                        fromPt = metrics.point(captureEffect.fromPosition, flipped),
+                        toPt = metrics.point(captureEffect.position, flipped),
+                        cellSize = metrics.cellSize,
+                        pieceRadius = metrics.pieceRadius,
+                        elapsedSec = captureSec,
+                        glyphPaint = captureGlyphPaint
+                    )
+                }
+
+                // 7. 正在拖拽中的浮起 2.5D 棋子
+                val dragPos = activeDragPos
+                if (dragPos != null) {
+                    val dragPiece = squares.getOrNull(dragPos.index)
+                    if (dragPiece != null) {
+                        val liftedCenter = Offset(dragCurrentPt.x, dragCurrentPt.y - metrics.cellSize * 0.32f)
+                        drawWoodPieceBitmap(
+                            bitmap = assets.pieces[dragPiece.drawableName],
+                            center = liftedCenter,
+                            radius = metrics.pieceRadius * 1.13f,
+                            isSelected = true,
+                            isLifted = true,
+                            alpha = 1.0f
+                        )
+                    }
                 }
             }
         }
@@ -524,71 +545,103 @@ private fun DrawScope.drawWoodPieceBitmap(
 }
 
 /**
- * 0.32s 利落吃子动效：金色冲击波扩散环 + 8 颗细碎微光 + 被吃子倾斜淡出退场 + 朱红毛笔「吃」字浮现
+ * 0.52s 强化吃子动效：
+ * 攻方 1.28x 抬高放大拍下回弹 + 被吃子斜上弹开旋转 32° 退场 + 双层金色冲击波 + 12 颗微光粒子 + 放大 40%「吃」字 1.45x->1.0x 悬停 0.25s 淡出
  */
 private fun DrawScope.drawCaptureEffect(
-    event: CaptureEffectEvent,
+    attackerBitmap: ImageBitmap?,
     capturedBitmap: ImageBitmap?,
-    center: Offset,
+    fromPt: Offset,
+    toPt: Offset,
+    cellSize: Float,
     pieceRadius: Float,
-    progress: Float,
+    elapsedSec: Float,
     glyphPaint: Paint
 ) {
-    val p = progress.coerceIn(0f, 1f)
-    val inv = 1f - p
+    val t = elapsedSec.coerceIn(0f, 0.52f)
     val d = pieceRadius * 2f
 
-    // 1. 柔和金色冲击波扩散环
-    val ringRadius = pieceRadius * (0.62f + 1.43f * p)
-    val ringStroke = (3.8f - 2.8f * p).dp.toPx()
-    drawCircle(
-        color = XiangqiColors.GoldHighlight.copy(alpha = 0.92f * inv),
-        radius = ringRadius,
-        center = center,
-        style = Stroke(width = ringStroke)
-    )
+    // 1. 冲击波与 12 颗微光粒子（t = 0.14s 撞击后扩散至 0.50s）
+    if (t >= 0.14f) {
+        val impactRaw = ((t - 0.14f) / 0.36f).coerceIn(0f, 1f)
+        val impactEase = 1f - (1f - impactRaw).pow(2)
+        val inv = 1f - impactRaw
 
-    // 内圈金色瞬间光晕
-    val glowRadius = pieceRadius * (0.72f + 0.73f * p)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                XiangqiColors.GoldHighlight.copy(alpha = 0.45f * inv),
-                XiangqiColors.GoldAccent.copy(alpha = 0f)
-            ),
-            center = center,
-            radius = glowRadius
-        ),
-        radius = glowRadius,
-        center = center
-    )
-
-    // 8 颗细碎金色微光粒子
-    val angles = floatArrayOf(18f, 62f, 108f, 152f, 198f, 242f, 288f, 332f)
-    for (i in angles.indices) {
-        val rad = Math.toRadians(angles[i].toDouble())
-        val distFactor = if (i % 2 == 0) 0.98f else 0.82f
-        val dist = d * (0.28f + (distFactor - 0.28f) * p)
-        val px = center.x + (cos(rad) * dist).toFloat()
-        val py = center.y + (sin(rad) * dist).toFloat()
-        val particleR = (2.8f - 1.5f * p).dp.toPx()
-        val col = if (i % 2 == 0) XiangqiColors.GoldHighlight else Color(0xFFFFF2C2)
+        // 外层金色冲击波
+        val outerR = pieceRadius * (0.55f + 1.80f * impactEase)
         drawCircle(
-            color = col.copy(alpha = 0.95f * inv),
-            radius = particleR,
-            center = Offset(px, py)
+            color = XiangqiColors.GoldHighlight.copy(alpha = 0.95f * inv),
+            radius = outerR,
+            center = toPt,
+            style = Stroke(width = (4.0f - 3.2f * impactRaw).dp.toPx())
         )
+
+        // 内层错峰金色冲击波（t >= 0.18s）
+        if (t >= 0.18f) {
+            val innerRaw = ((t - 0.18f) / 0.30f).coerceIn(0f, 1f)
+            val innerEase = 1f - (1f - innerRaw).pow(2)
+            val innerR = pieceRadius * (0.48f + 1.30f * innerEase)
+            drawCircle(
+                color = XiangqiColors.GoldHighlight.copy(alpha = 0.85f * (1f - innerRaw)),
+                radius = innerR,
+                center = toPt,
+                style = Stroke(width = (3.0f - 2.4f * innerRaw).dp.toPx())
+            )
+        }
+
+        // 中心瞬时金色光晕
+        val glowR = pieceRadius * (0.65f + 0.90f * impactEase)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    XiangqiColors.GoldHighlight.copy(alpha = 0.48f * inv.pow(1.5f)),
+                    XiangqiColors.GoldAccent.copy(alpha = 0f)
+                ),
+                center = toPt,
+                radius = glowR
+            ),
+            radius = glowR,
+            center = toPt
+        )
+
+        // 12 颗细碎金色微光粒子
+        val angles = floatArrayOf(12f, 42f, 74f, 102f, 134f, 165f, 195f, 226f, 256f, 286f, 316f, 346f)
+        for (i in angles.indices) {
+            val rad = Math.toRadians(angles[i].toDouble())
+            val maxDistFactor = when {
+                i % 3 == 0 -> 1.18f
+                i % 2 == 0 -> 0.98f
+                else -> 0.84f
+            }
+            val dist = d * (0.26f + (maxDistFactor - 0.26f) * impactEase)
+            val px = toPt.x + (cos(rad) * dist).toFloat()
+            val py = toPt.y + (sin(rad) * dist).toFloat()
+            val particleR = ((if (i % 2 == 0) 3.1f else 2.4f) * (1f - 0.55f * impactRaw)).coerceAtLeast(0.9f).dp.toPx()
+            val col = if (i % 2 == 0) XiangqiColors.GoldHighlight else Color(0xFFFFF5CC)
+            drawCircle(
+                color = col.copy(alpha = 0.96f * inv),
+                radius = particleR,
+                center = Offset(px, py)
+            )
+        }
     }
 
-    // 2. 被吃棋子微微倾斜、缩小并淡出退场
-    val victimCenter = Offset(
-        center.x + d * 0.22f * p,
-        center.y - d * 0.14f * p
-    )
-    val victimRadius = pieceRadius * (0.96f - 0.52f * p)
-    val victimAlpha = (0.88f * inv).coerceIn(0f, 1f)
-    if (victimAlpha > 0.02f && victimRadius > 2f) {
-        rotate(degrees = 20f * p, pivot = victimCenter) {
+    // 2. 被吃棋子受击弹开、旋转 ~32°、缩小至 0.4x 并淡出退场
+    val victimRaw = ((t - 0.14f) / 0.30f).coerceIn(0f, 1f)
+    val victimEase = 1f - (1f - victimRaw).pow(2)
+    val victimAlpha = if (t < 0.14f) 1.0f else (0.95f * (1f - victimRaw).pow(1.3f)).coerceIn(0f, 1f)
+    val victimRadius = pieceRadius * (if (t < 0.14f) 1.0f else (1.0f - 0.60f * victimEase))
+    val victimRot = if (t < 0.14f) 0f else (32f * victimEase)
+    val victimCenter = if (t < 0.14f) {
+        toPt
+    } else {
+        Offset(
+            toPt.x + d * 0.48f * victimEase,
+            toPt.y - d * 0.38f * victimEase - sin(victimRaw * PI.toFloat()) * d * 0.18f
+        )
+    }
+    if (victimAlpha > 0.01f && victimRadius > 2f) {
+        rotate(degrees = victimRot, pivot = victimCenter) {
             drawWoodPieceBitmap(
                 bitmap = capturedBitmap,
                 center = victimCenter,
@@ -600,24 +653,88 @@ private fun DrawScope.drawCaptureEffect(
         }
     }
 
-    // 3. 朱红色毛笔「吃」字轻飘上浮后自然消散
-    val glyphAlpha = (0.98f * inv).coerceIn(0f, 1f)
-    if (glyphAlpha > 0.02f) {
-        val glyphScale = 0.72f + 0.44f * p
-        val glyphCenterY = center.y - d * (0.22f + 0.66f * p)
-        glyphPaint.textSize = d * 0.72f * glyphScale
-        val fm = glyphPaint.fontMetrics
-        val baseline = glyphCenterY - (fm.ascent + fm.descent) * 0.5f
-        val outlineShift = 1.4.dp.toPx()
+    // 3. 攻方棋子「放大拍下 + 弹性回弹」（0.00~0.14s 抬高放大至 1.28x 飞抵目标，0.14~0.15s 砸落 1.0x，0.15~0.25s 回弹 1.0->1.08->1.0）
+    if (t < 0.255f && attackerBitmap != null) {
+        val attackerPos = if (t < 0.14f) {
+            val u = t / 0.14f
+            val eu = 1f - (1f - u).pow(2)
+            val arcLift = sin(u * PI.toFloat()) * cellSize * 0.42f
+            Offset(
+                fromPt.x + (toPt.x - fromPt.x) * eu,
+                fromPt.y + (toPt.y - fromPt.y) * eu - arcLift
+            )
+        } else {
+            toPt
+        }
+        val liftFactor = if (t < 0.14f) sin((t / 0.14f) * PI.toFloat()) else 0f
+        val attackerScale = when {
+            t < 0.11f -> 1.0f + 0.28f * sin((t / 0.11f) * (PI.toFloat() * 0.5f))
+            t < 0.15f -> 1.28f - 0.28f * ((t - 0.11f) / 0.04f)
+            t < 0.25f -> 1.0f + 0.08f * sin(((t - 0.15f) / 0.10f) * PI.toFloat())
+            else -> 1.0f
+        }
 
-        drawIntoCanvas { canvas ->
-            // 暖宣纸微描边衬底，确保红字在棋盘/棋子上清晰利落
-            glyphPaint.color = XiangqiColors.PaperBg.copy(alpha = 0.92f * glyphAlpha).toArgb()
-            canvas.nativeCanvas.drawText("吃", center.x + outlineShift, baseline + outlineShift, glyphPaint)
-            canvas.nativeCanvas.drawText("吃", center.x - outlineShift * 0.7f, baseline - outlineShift * 0.7f, glyphPaint)
+        // 抬起时同步偏移并柔化投影
+        val shadowX = attackerPos.x + (1.2f + 4.5f * liftFactor).dp.toPx()
+        val shadowY = attackerPos.y + (2.8f + 11.0f * liftFactor).dp.toPx()
+        val shadowW = d * (1.04f + 0.24f * liftFactor)
+        val shadowH = d * (0.90f + 0.20f * liftFactor)
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF38210A).copy(alpha = (0.32f - 0.10f * liftFactor).coerceIn(0.15f, 0.36f)),
+                    Color(0xFF38210A).copy(alpha = 0f)
+                ),
+                center = Offset(shadowX, shadowY),
+                radius = pieceRadius * (1.08f + 0.26f * liftFactor)
+            ),
+            topLeft = Offset(shadowX - shadowW * 0.5f, shadowY - shadowH * 0.5f),
+            size = Size(shadowW, shadowH)
+        )
 
-            glyphPaint.color = XiangqiColors.Vermilion.copy(alpha = glyphAlpha).toArgb()
-            canvas.nativeCanvas.drawText("吃", center.x, baseline, glyphPaint)
+        val drawR = pieceRadius * attackerScale
+        val diameterPx = (drawR * 2f).roundToInt().coerceAtLeast(1)
+        drawImage(
+            image = attackerBitmap,
+            dstOffset = IntOffset((attackerPos.x - drawR).roundToInt(), (attackerPos.y - drawR).roundToInt()),
+            dstSize = IntSize(diameterPx, diameterPx),
+            filterQuality = FilterQuality.High
+        )
+    }
+
+    // 4. 放大 40% 朱红色毛笔「吃」字（1.45x -> 1.0x 悬停 0.25s 后上浮淡出）
+    if (t >= 0.14f) {
+        val stampScale = when {
+            t < 0.20f -> 1.45f - 0.45f * ((t - 0.14f) / 0.06f).coerceIn(0f, 1f)
+            t < 0.45f -> 1.0f
+            else -> 1.0f + 0.08f * ((t - 0.45f) / 0.07f).coerceIn(0f, 1f)
+        }
+        val stampAlpha = when {
+            t < 0.18f -> (0.35f + ((t - 0.14f) / 0.04f) * 0.65f).coerceIn(0f, 1f)
+            t < 0.45f -> 1.0f
+            else -> (1.0f - (t - 0.45f) / 0.07f).coerceIn(0f, 1f)
+        }
+        val stampCenterY = if (t < 0.45f) {
+            toPt.y - d * 0.46f
+        } else {
+            val u = ((t - 0.45f) / 0.07f).coerceIn(0f, 1f)
+            toPt.y - d * (0.46f + 0.42f * u)
+        }
+
+        if (stampAlpha > 0.01f) {
+            glyphPaint.textSize = d * 1.02f * stampScale
+            val fm = glyphPaint.fontMetrics
+            val baseline = stampCenterY - (fm.ascent + fm.descent) * 0.5f
+            val outlineShift = 1.8.dp.toPx()
+
+            drawIntoCanvas { canvas ->
+                glyphPaint.color = XiangqiColors.PaperBg.copy(alpha = 0.95f * stampAlpha).toArgb()
+                canvas.nativeCanvas.drawText("吃", toPt.x + outlineShift, baseline + outlineShift, glyphPaint)
+                canvas.nativeCanvas.drawText("吃", toPt.x - outlineShift * 0.78f, baseline - outlineShift * 0.78f, glyphPaint)
+
+                glyphPaint.color = XiangqiColors.Vermilion.copy(alpha = stampAlpha).toArgb()
+                canvas.nativeCanvas.drawText("吃", toPt.x, baseline, glyphPaint)
+            }
         }
     }
 }

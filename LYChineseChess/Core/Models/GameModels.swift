@@ -5,6 +5,7 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
     case easy
     case medium
     case hard
+    case master
 
     public var id: String { rawValue }
 
@@ -13,6 +14,7 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
         case .easy:   return "初级"
         case .medium: return "中级"
         case .hard:   return "高级"
+        case .master: return "大师"
         }
     }
 
@@ -21,6 +23,7 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
         case .easy:   return "入门新手"
         case .medium: return "业余进阶"
         case .hard:   return "挑战高手"
+        case .master: return "棋坛宗师"
         }
     }
 
@@ -28,7 +31,8 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
         switch self {
         case .easy:   return "适合刚懂规则、练习基本杀法的棋友"
         case .medium: return "计算深 3~4 步，攻守兼备，最适合切磋"
-        case .hard:   return "计算深 5~6 步，经典开局，考验残局功力"
+        case .hard:   return "计算深 6~8 层，经典开局，战术敏锐"
+        case .master: return "迭代加深 8~10 层，特级大师中残局与开局库"
         }
     }
 
@@ -41,6 +45,7 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
         case .easy:   return 10
         case .medium: return 25
         case .hard:   return 45
+        case .master: return 65
         }
     }
 
@@ -49,6 +54,7 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
         case .easy:   return -25
         case .medium: return -15
         case .hard:   return -5
+        case .master: return -2
         }
     }
 
@@ -56,10 +62,12 @@ public enum AIDifficulty: String, Codable, CaseIterable, Identifiable, Sendable 
     public static func recommended(for elo: Int) -> AIDifficulty {
         if elo < 1200 {
             return .easy
-        } else if elo < 1550 {
+        } else if elo < 1500 {
             return .medium
-        } else {
+        } else if elo < 1750 {
             return .hard
+        } else {
+            return .master
         }
     }
 }
@@ -144,15 +152,25 @@ public struct OnlineTimeControl: Equatable, Hashable, Codable, Sendable {
     }
 }
 
-/// 吃子瞬时动效事件（供人机与好友切磋棋盘触发 0.32s 冲击波 + 退场 + 「吃」字浮现）
+/// 吃子强化动效事件（供人机与好友切磋棋盘触发 0.52s 放大拍下 + 双层冲击波 + 棋盘微震 + 被吃子退场 + 「吃」字悬停）
 public struct CaptureEffectEvent: Identifiable, Equatable, Sendable {
     public let id: UUID
+    public let fromPosition: BoardPosition
     public let position: BoardPosition
+    public let attackerPiece: Piece
     public let capturedPiece: Piece
 
-    public init(id: UUID = UUID(), position: BoardPosition, capturedPiece: Piece) {
+    public init(
+        id: UUID = UUID(),
+        fromPosition: BoardPosition,
+        position: BoardPosition,
+        attackerPiece: Piece,
+        capturedPiece: Piece
+    ) {
         self.id = id
+        self.fromPosition = fromPosition
         self.position = position
+        self.attackerPiece = attackerPiece
         self.capturedPiece = capturedPiece
     }
 }

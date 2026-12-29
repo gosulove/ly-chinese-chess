@@ -261,6 +261,7 @@ private struct DifficultyOptionCard: View {
         case .easy:   return 1
         case .medium: return 2
         case .hard:   return 3
+        case .master: return 4
         }
     }
 
@@ -304,10 +305,11 @@ private struct DifficultyOptionCard: View {
 
                 Spacer(minLength: 4)
 
-                HStack(spacing: 5) {
-                    MiniPieceToken(character: "车", isRed: true, size: 24, dimmed: litCount < 1)
-                    MiniPieceToken(character: "马", isRed: true, size: 24, dimmed: litCount < 2)
-                    MiniPieceToken(character: "帅", isRed: true, size: 24, dimmed: litCount < 3)
+                HStack(spacing: 4) {
+                    MiniPieceToken(character: "车", isRed: true, size: 21, dimmed: litCount < 1)
+                    MiniPieceToken(character: "马", isRed: true, size: 21, dimmed: litCount < 2)
+                    MiniPieceToken(character: "炮", isRed: true, size: 21, dimmed: litCount < 3)
+                    MiniPieceToken(character: "帅", isRed: true, size: 21, dimmed: litCount < 4)
                 }
             }
             .padding(.horizontal, 15)

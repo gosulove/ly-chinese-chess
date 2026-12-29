@@ -248,6 +248,38 @@ class XiangqiBoard private constructor(
             return count
         }
 
+    /** 执行空着（供 Null Move Pruning 搜索使用，仅切换行棋方与 Zobrist 哈希） */
+    fun makeNullMove() {
+        zobristHash = zobristHash xor ZobristHash.blackToMoveKey
+        sideToMove = sideToMove.opposite
+        positionHashHistory.add(zobristHash)
+        checkHistory.add(false)
+    }
+
+    /** 撤销空着 */
+    fun unmakeNullMove() {
+        if (positionHashHistory.isNotEmpty()) {
+            positionHashHistory.removeAt(positionHashHistory.lastIndex)
+        }
+        if (checkHistory.isNotEmpty()) {
+            checkHistory.removeAt(checkHistory.lastIndex)
+        }
+        zobristHash = zobristHash xor ZobristHash.blackToMoveKey
+        sideToMove = sideToMove.opposite
+    }
+
+    /** 判断指定阵营是否仍保有车、马、炮等大子（残局缺少大子时禁用空着裁剪以防 zugzwang 误判） */
+    fun hasNonPawnMajorPiece(color: PieceColor): Boolean {
+        for (p in squares) {
+            if (p != null && p.color == color &&
+                (p.type == PieceType.CHARIOT || p.type == PieceType.HORSE || p.type == PieceType.CANNON)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     val lastMove: ChessMove? get() = history.lastOrNull()?.move
     val plyCount: Int get() = history.size
 

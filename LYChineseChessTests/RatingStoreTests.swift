@@ -47,6 +47,10 @@ final class RatingStoreTests: XCTestCase {
         store.recordMatch(difficulty: .hard, playerSide: .black, result: .loss, endReason: .stalemate, totalRounds: 44, durationSeconds: 310)
         XCTAssertEqual(store.currentElo, 1235)
 
+        // 大师难度 Elo 增量验证
+        XCTAssertEqual(RatingStore.eloDelta(for: .master, result: .win), 65)
+        XCTAssertEqual(RatingStore.eloDelta(for: .master, result: .loss), -2)
+
         // 重新加载验证本地持久化
         let reloaded = RatingStore(defaults: defaults, storageKey: "test_profile")
         XCTAssertEqual(reloaded.currentElo, 1235)

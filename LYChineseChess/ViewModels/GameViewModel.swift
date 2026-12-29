@@ -336,6 +336,7 @@ public final class GameViewModel: ObservableObject {
 
     private func commitMove(_ move: ChessMove, byPlayer: Bool) {
         let moverColor = board.sideToMove
+        let attacker = board.piece(at: move.from)
         let captured = move.capturedPiece ?? board.piece(at: move.to)
         board.makeMove(move)
         lastMove = move
@@ -344,8 +345,8 @@ public final class GameViewModel: ObservableObject {
         hintTask?.cancel()
         isHintComputing = false
 
-        if let captured {
-            triggerCaptureEffect(at: move.to, capturedPiece: captured)
+        if let captured, let attacker {
+            triggerCaptureEffect(from: move.from, to: move.to, attacker: attacker, capturedPiece: captured)
         }
 
         // 生成解耦 JSON 走子协议报文（供二期 WebSocket 同步复用）
@@ -363,10 +364,24 @@ public final class GameViewModel: ObservableObject {
 
         switch status {
         case .finished(let winner, let reason):
+            if captured != nil {
+                SoundHapticManager.shared.play(
+                    .capture,
+                    soundEnabled: ratingStore.soundEnabled,
+                    hapticsEnabled: ratingStore.hapticsEnabled
+                )
+            }
             finishGame(winner: winner, reason: reason)
             return
 
         case .check:
+            if captured != nil {
+                SoundHapticManager.shared.play(
+                    .capture,
+                    soundEnabled: ratingStore.soundEnabled,
+                    hapticsEnabled: ratingStore.hapticsEnabled
+                )
+            }
             SoundHapticManager.shared.play(
                 .check,
                 soundEnabled: ratingStore.soundEnabled,
@@ -388,12 +403,22 @@ public final class GameViewModel: ObservableObject {
         }
     }
 
-    private func triggerCaptureEffect(at position: BoardPosition, capturedPiece: Piece) {
+    private func triggerCaptureEffect(
+        from fromPos: BoardPosition,
+        to position: BoardPosition,
+        attacker: Piece,
+        capturedPiece: Piece
+    ) {
         captureEffectTask?.cancel()
-        let event = CaptureEffectEvent(position: position, capturedPiece: capturedPiece)
+        let event = CaptureEffectEvent(
+            fromPosition: fromPos,
+            position: position,
+            attackerPiece: attacker,
+            capturedPiece: capturedPiece
+        )
         activeCaptureEffect = event
         captureEffectTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 380_000_000)
+            try? await Task.sleep(nanoseconds: 560_000_000)
             guard let self, !Task.isCancelled else { return }
             if self.activeCaptureEffect?.id == event.id {
                 self.activeCaptureEffect = nil
@@ -413,14 +438,24 @@ public final class GameViewModel: ObservableObject {
         aiTask = Task { [weak self] in
             guard let self else { return }
             let startClock = CFAbsoluteTimeGetCurrent()
-            let result = await self.ai.findBestMove(for: snapshot, difficulty: currentDifficulty)
+            let result = await self.ai.findBestMove(
+                for: snapshot,
+                difficulty: currentDifficulty,
+                onProgress: { [weak self] depth, elapsed in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.isAIThinking else { return }
+                        self.aiStatusLine = String(format: "思考中 · 深度 %d 层 · %.1fs", depth, elapsed)
+                    }
+                }
+            )
 
             // 保持自然节奏，避免开局库或浅搜索过快跳变
             let minimumVisualDelay: Double
             switch currentDifficulty {
             case .easy:   minimumVisualDelay = 0.14
-            case .medium: minimumVisualDelay = 0.30
-            case .hard:   minimumVisualDelay = 0.35
+            case .medium: minimumVisualDelay = 0.28
+            case .hard:   minimumVisualDelay = 0.32
+            case .master: minimumVisualDelay = 0.35
             }
             let rawElapsed = CFAbsoluteTimeGetCurrent() - startClock
             if rawElapsed < minimumVisualDelay {
@@ -443,7 +478,7 @@ public final class GameViewModel: ObservableObject {
             if result.usedOpeningBook {
                 self.aiStatusLine = String(format: "开局库 · %.1fs", shownTime)
             } else {
-                self.aiStatusLine = String(format: "深度 %d层 · %.1fs", result.depth, shownTime)
+                self.aiStatusLine = String(format: "深度 %d 层 · %.1fs", result.depth, shownTime)
             }
 
             self.commitMove(result.move, byPlayer: false)

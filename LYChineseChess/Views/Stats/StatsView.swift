@@ -197,15 +197,19 @@ public struct StatsView: View {
         )
     }
 
-    // MARK: - 初级 / 中级 / 高级 三档胜率统计
+    // MARK: - 四档难度胜率统计（2×2 网格）
 
     private var difficultyWinRateSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let columns = [
+            GridItem(.flexible(), spacing: 10),
+            GridItem(.flexible(), spacing: 10)
+        ]
+        return VStack(alignment: .leading, spacing: 10) {
             Text("难度胜率统计")
                 .font(.system(size: 15.5, weight: .semibold))
                 .foregroundStyle(XiangqiTheme.inkPrimary)
 
-            HStack(spacing: 10) {
+            LazyVGrid(columns: columns, spacing: 10) {
                 ForEach(AIDifficulty.allCases) { diff in
                     let stat = ratingStore.stats(for: diff)
                     DifficultyStatCard(stat: stat)
@@ -365,6 +369,7 @@ private struct DifficultyStatCard: View {
         case .easy:   return XiangqiTheme.goldAccent
         case .medium: return XiangqiTheme.vermilion
         case .hard:   return XiangqiTheme.vermilionDark
+        case .master: return Color(red: 0.45, green: 0.14, blue: 0.12)
         }
     }
 

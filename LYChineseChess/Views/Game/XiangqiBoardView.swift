@@ -43,6 +43,7 @@ public struct XiangqiInteractiveBoard: View {
     @State private var activeDragPos: BoardPosition?
     @State private var dragCurrentPoint: CGPoint = .zero
     @State private var dragHoverTarget: BoardPosition?
+    @State private var captureStartDate: Date?
 
     /// 防误触位移阈值：移动超过 10pt 才进入拖拽状态
     private let dragThreshold: CGFloat = 10.0
@@ -78,103 +79,137 @@ public struct XiangqiInteractiveBoard: View {
             let metrics = BoardMetrics(containerSize: geo.size)
             let flipped = (playerSide == .black)
 
-            ZStack {
-                // 1. 浅色竹木棋盘底板、标准 9×10 线网与清晰无遮挡河界
-                BambooBoardCanvas(metrics: metrics, flipped: flipped)
+            TimelineView(.animation(paused: captureEffect == nil)) { timeline in
+                let captureElapsed: Double = {
+                    guard captureEffect != nil, let start = captureStartDate else { return 0.52 }
+                    return min(0.52, max(0.0, timeline.date.timeIntervalSince(start)))
+                }()
 
-                // 2. 上一手起止标记框
-                if let last = lastMove {
-                    LastMoveCornerBrackets(
-                        center: metrics.point(for: last.from, flipped: flipped),
-                        size: metrics.pieceDiameter * 0.98,
-                        color: XiangqiTheme.goldAccent
+                // 0.09s 落子吃子瞬间棋盘微震（±2.2pt）
+                let shakeOffset: CGSize = {
+                    guard captureEffect != nil, captureElapsed >= 0.14, captureElapsed < 0.23 else {
+                        return .zero
+                    }
+                    let u = (captureElapsed - 0.14) / 0.09
+                    let amp = 2.2 * (1.0 - u)
+                    return CGSize(
+                        width: amp * sin(u * 28.0),
+                        height: amp * cos(u * 34.0)
                     )
-                    LastMoveCornerBrackets(
-                        center: metrics.point(for: last.to, flipped: flipped),
-                        size: metrics.pieceDiameter * 0.98,
-                        color: XiangqiTheme.vermilion.opacity(0.88)
-                    )
-                }
+                }()
 
-                // 3. 提示走法高亮（仅人机模式提示时显示）
-                if let hint = hintMove {
-                    HintHighlightLayer(
-                        fromPoint: metrics.point(for: hint.from, flipped: flipped),
-                        toPoint: metrics.point(for: hint.to, flipped: flipped),
-                        pieceDiameter: metrics.pieceDiameter
-                    )
-                }
+                ZStack {
+                    // 1. 浅色雕花竹木棋盘底图
+                    BambooBoardCanvas(metrics: metrics, flipped: flipped)
 
-                // 4. 高清 2.5D 立体实木棋子层
-                ForEach(0..<BoardPosition.totalSquares, id: \.self) { idx in
-                    if let piece = board.squares[idx] {
-                        let pos = BoardPosition(index: idx)
-                        let isDraggingThis = (activeDragPos == pos)
-                        let isSelected = (selectedPosition == pos)
-                        let point = metrics.point(for: pos, flipped: flipped)
+                    // 2. 上一手起止标记框
+                    if let last = lastMove {
+                        LastMoveCornerBrackets(
+                            center: metrics.point(for: last.from, flipped: flipped),
+                            size: metrics.pieceDiameter * 0.98,
+                            color: XiangqiTheme.goldAccent
+                        )
+                        LastMoveCornerBrackets(
+                            center: metrics.point(for: last.to, flipped: flipped),
+                            size: metrics.pieceDiameter * 0.98,
+                            color: XiangqiTheme.vermilion.opacity(0.88)
+                        )
+                    }
 
+                    // 3. 提示走法高亮（仅人机模式提示时显示）
+                    if let hint = hintMove {
+                        HintHighlightLayer(
+                            fromPoint: metrics.point(for: hint.from, flipped: flipped),
+                            toPoint: metrics.point(for: hint.to, flipped: flipped),
+                            pieceDiameter: metrics.pieceDiameter
+                        )
+                    }
+
+                    // 4. 高清 2.5D 立体实木棋子层
+                    ForEach(0..<BoardPosition.totalSquares, id: \.self) { idx in
+                        if let piece = board.squares[idx] {
+                            let pos = BoardPosition(index: idx)
+                            let isAnimatingAttacker = (captureEffect?.position == pos && captureElapsed < 0.255)
+                            if !isAnimatingAttacker {
+                                let isDraggingThis = (activeDragPos == pos)
+                                let isSelected = (selectedPosition == pos)
+                                let point = metrics.point(for: pos, flipped: flipped)
+
+                                XiangqiPieceView(
+                                    piece: piece,
+                                    diameter: metrics.pieceDiameter,
+                                    isSelected: isSelected && !isDraggingThis,
+                                    isLifted: false
+                                )
+                                .position(point)
+                                .opacity(isDraggingThis ? 0.25 : 1.0)
+                                .animation(.spring(response: 0.22, dampingFraction: 0.82), value: isSelected)
+                            }
+                        }
+                    }
+
+                    // 5. 合法落点提示（空位半透明圆点 + 可吃子光环）
+                    ForEach(Array(legalTargets), id: \.self) { target in
+                        let point = metrics.point(for: target, flipped: flipped)
+                        let isCapture = (board.piece(at: target) != nil)
+                        let isHovered = (dragHoverTarget == target)
+
+                        LegalTargetIndicator(
+                            diameter: metrics.pieceDiameter,
+                            isCapture: isCapture,
+                            isHovered: isHovered
+                        )
+                        .position(point)
+                    }
+
+                    // 6. 吃子 0.52s 强化动效层（攻方放大拍下回弹 + 被吃子弹开旋转退场 + 双层金色冲击波 + 12 碎光 + 放大「吃」字悬停）
+                    if let effect = captureEffect {
+                        CaptureEffectOverlayView(
+                            event: effect,
+                            fromPoint: metrics.point(for: effect.fromPosition, flipped: flipped),
+                            toPoint: metrics.point(for: effect.position, flipped: flipped),
+                            cellSize: metrics.cellSize,
+                            pieceDiameter: metrics.pieceDiameter,
+                            elapsed: captureElapsed
+                        )
+                    }
+
+                    // 7. 正在拖拽中的浮起 2.5D 棋子（略微上移避免手指遮挡视野）
+                    if let dragPos = activeDragPos, let piece = board.piece(at: dragPos) {
                         XiangqiPieceView(
                             piece: piece,
                             diameter: metrics.pieceDiameter,
-                            isSelected: isSelected && !isDraggingThis,
-                            isLifted: false
+                            isSelected: true,
+                            isLifted: true
                         )
-                        .position(point)
-                        .opacity(isDraggingThis ? 0.25 : 1.0)
-                        .animation(.spring(response: 0.22, dampingFraction: 0.82), value: isSelected)
+                        .position(x: dragCurrentPoint.x, y: dragCurrentPoint.y - metrics.cellSize * 0.32)
+                        .allowsHitTesting(false)
                     }
                 }
-
-                // 5. 合法落点提示（空位半透明圆点 + 可吃子光环）
-                ForEach(Array(legalTargets), id: \.self) { target in
-                    let point = metrics.point(for: target, flipped: flipped)
-                    let isCapture = (board.piece(at: target) != nil)
-                    let isHovered = (dragHoverTarget == target)
-
-                    LegalTargetIndicator(
-                        diameter: metrics.pieceDiameter,
-                        isCapture: isCapture,
-                        isHovered: isHovered
-                    )
-                    .position(point)
-                }
-
-                // 6. 吃子瞬间 0.32s 利落动效层（冲击波 + 碎光 + 被吃子退场 + 「吃」字浮现）
-                if let effect = captureEffect {
-                    CaptureEffectOverlayView(
-                        event: effect,
-                        center: metrics.point(for: effect.position, flipped: flipped),
-                        pieceDiameter: metrics.pieceDiameter
-                    )
-                    .id(effect.id)
-                }
-
-                // 7. 正在拖拽中的浮起 2.5D 棋子（略微上移避免手指遮挡视野）
-                if let dragPos = activeDragPos, let piece = board.piece(at: dragPos) {
-                    XiangqiPieceView(
-                        piece: piece,
-                        diameter: metrics.pieceDiameter,
-                        isSelected: true,
-                        isLifted: true
-                    )
-                    .position(x: dragCurrentPoint.x, y: dragCurrentPoint.y - metrics.cellSize * 0.32)
-                    .allowsHitTesting(false)
-                }
+                .offset(x: shakeOffset.width, y: shakeOffset.height)
+                .frame(width: metrics.boardWidth, height: metrics.boardHeight)
+                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                        .onChanged { value in
+                            handleGestureChanged(value: value, metrics: metrics, containerSize: geo.size)
+                        }
+                        .onEnded { value in
+                            handleGestureEnded(value: value, metrics: metrics, containerSize: geo.size)
+                        }
+                )
             }
-            .frame(width: metrics.boardWidth, height: metrics.boardHeight)
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                    .onChanged { value in
-                        handleGestureChanged(value: value, metrics: metrics, containerSize: geo.size)
-                    }
-                    .onEnded { value in
-                        handleGestureEnded(value: value, metrics: metrics, containerSize: geo.size)
-                    }
-            )
         }
         .aspectRatio(BoardMetrics.boardAspectRatio, contentMode: .fit)
+        .onAppear {
+            if captureEffect != nil {
+                captureStartDate = Date()
+            }
+        }
+        .onChange(of: captureEffect?.id) { _, newId in
+            captureStartDate = (newId != nil) ? Date() : nil
+        }
     }
 
     // MARK: - 统一防误触点选与拖拽手势处理
@@ -390,90 +425,232 @@ public struct XiangqiPieceView: View {
     }
 }
 
-// MARK: - 0.32s 利落吃子动效（金色冲击波 + 碎光 + 被吃子倾斜淡出 + 朱红「吃」字浮现）
+// MARK: - 0.52s 强化吃子动效（攻方 1.28x 放大拍下回弹 + 被吃子弹开旋转退场 + 双层金色冲击波 + 12 碎光 + 放大「吃」字悬停 0.25s）
 
 private struct CaptureEffectOverlayView: View {
     let event: CaptureEffectEvent
-    let center: CGPoint
+    let fromPoint: CGPoint
+    let toPoint: CGPoint
+    let cellSize: CGFloat
     let pieceDiameter: CGFloat
+    let elapsed: Double
 
-    @State private var animated = false
-
-    private let sparkleAngles: [Double] = [18, 62, 108, 152, 198, 242, 288, 332]
+    private let sparkleAngles: [Double] = [
+        12, 42, 74, 102, 134, 165, 195, 226, 256, 286, 316, 346
+    ]
 
     var body: some View {
+        let t = min(0.52, max(0.0, elapsed))
+
+        // 1. 冲击波与碎光（t = 0.14s 撞击后扩散至 0.50s）
+        let impactRaw = max(0.0, min(1.0, (t - 0.14) / 0.36))
+        let impactEase = 1.0 - pow(1.0 - impactRaw, 2.0)
+        let innerWaveRaw = max(0.0, min(1.0, (t - 0.18) / 0.30))
+        let innerWaveEase = 1.0 - pow(1.0 - innerWaveRaw, 2.0)
+
+        // 2. 被吃棋子受击退场（0.14s 前留在目标格，撞击后向斜上方弹开、旋转 ~32°、缩小至 0.4x 淡出）
+        let victimRaw = max(0.0, min(1.0, (t - 0.14) / 0.30))
+        let victimEase = 1.0 - pow(1.0 - victimRaw, 2.0)
+        let victimAlpha = (t < 0.14) ? 1.0 : max(0.0, 0.95 * pow(1.0 - victimRaw, 1.3))
+        let victimScale: CGFloat = (t < 0.14) ? 1.0 : CGFloat(1.0 - 0.60 * victimEase)
+        let victimRot = (t < 0.14) ? 0.0 : (32.0 * victimEase)
+        let victimDx: CGFloat = (t < 0.14) ? 0.0 : (pieceDiameter * CGFloat(0.48 * victimEase))
+        let victimDy: CGFloat = (t < 0.14) ? 0.0 : (-pieceDiameter * CGFloat(0.38 * victimEase + sin(victimRaw * .pi) * 0.18))
+
+        // 3. 攻方棋子「放大拍下 + 弹性回弹」（0.00~0.14s 抬高放大至 1.28x 飞抵目标，0.14~0.15s 砸落 1.0x，0.15~0.25s 回弹 1.0 -> 1.08 -> 1.0）
+        let showAnimatedAttacker = (t < 0.255)
+        let attackerPos: CGPoint = {
+            if t < 0.14 {
+                let u = t / 0.14
+                let eu = CGFloat(1.0 - pow(1.0 - u, 2.0))
+                let arcLift = cellSize * CGFloat(sin(u * .pi) * 0.42)
+                return CGPoint(
+                    x: fromPoint.x + (toPoint.x - fromPoint.x) * eu,
+                    y: fromPoint.y + (toPoint.y - fromPoint.y) * eu - arcLift
+                )
+            }
+            return toPoint
+        }()
+
+        let attackerLiftFactor: CGFloat = {
+            if t < 0.14 {
+                return CGFloat(sin((t / 0.14) * .pi))
+            }
+            return 0.0
+        }()
+
+        let attackerScale: CGFloat = {
+            if t < 0.11 {
+                let u = t / 0.11
+                return CGFloat(1.0 + 0.28 * sin(u * .pi * 0.5))
+            } else if t < 0.15 {
+                let u = (t - 0.11) / 0.04
+                return CGFloat(1.28 - 0.28 * u)
+            } else if t < 0.25 {
+                let v = (t - 0.15) / 0.10
+                return CGFloat(1.0 + 0.08 * sin(v * .pi))
+            }
+            return 1.0
+        }()
+
+        // 4. 放大 40% 朱红毛笔「吃」字（1.45x -> 1.0x 悬停 0.25s 后上浮淡出）
+        let showStamp = (t >= 0.14)
+        let stampScale: CGFloat = {
+            if t < 0.20 {
+                let u = max(0.0, (t - 0.14) / 0.06)
+                return CGFloat(1.45 - 0.45 * u)
+            } else if t < 0.45 {
+                return 1.0
+            } else {
+                let u = min(1.0, (t - 0.45) / 0.07)
+                return CGFloat(1.0 + 0.08 * u)
+            }
+        }()
+        let stampAlpha: Double = {
+            if t < 0.14 { return 0.0 }
+            if t < 0.18 { return min(1.0, 0.35 + ((t - 0.14) / 0.04) * 0.65) }
+            if t < 0.45 { return 1.0 }
+            let u = min(1.0, (t - 0.45) / 0.07)
+            return max(0.0, 1.0 - u)
+        }()
+        let stampOffsetY: CGFloat = {
+            if t < 0.45 {
+                return -pieceDiameter * 0.46
+            }
+            let u = min(1.0, (t - 0.45) / 0.07)
+            return -pieceDiameter * CGFloat(0.46 + 0.42 * u)
+        }()
+
         ZStack {
-            // 1. 柔和金色冲击波扩散环
-            Circle()
-                .stroke(
-                    RadialGradient(
-                        colors: [XiangqiTheme.goldHighlight, XiangqiTheme.goldAccent.opacity(0.5)],
-                        center: .center,
-                        startRadius: pieceDiameter * 0.2,
-                        endRadius: pieceDiameter * 0.95
-                    ),
-                    lineWidth: animated ? 1.0 : 3.8
-                )
-                .frame(
-                    width: animated ? pieceDiameter * 2.05 : pieceDiameter * 0.62,
-                    height: animated ? pieceDiameter * 2.05 : pieceDiameter * 0.62
-                )
-                .opacity(animated ? 0.0 : 0.92)
+            // A. 目标格双层金色冲击波 + 中心光晕 + 12 颗微光粒子（撞击后触发）
+            if t >= 0.14 {
+                ZStack {
+                    // 外层金色冲击波
+                    Circle()
+                        .stroke(
+                            RadialGradient(
+                                colors: [XiangqiTheme.goldHighlight, XiangqiTheme.goldAccent.opacity(0.55)],
+                                center: .center,
+                                startRadius: pieceDiameter * 0.18,
+                                endRadius: pieceDiameter * 1.15
+                            ),
+                            lineWidth: CGFloat(4.0 - 3.2 * impactRaw)
+                        )
+                        .frame(
+                            width: pieceDiameter * CGFloat(0.55 + 1.80 * impactEase),
+                            height: pieceDiameter * CGFloat(0.55 + 1.80 * impactEase)
+                        )
+                        .opacity(0.95 * (1.0 - impactRaw))
 
-            // 内圈金色瞬间光晕
-            Circle()
-                .fill(XiangqiTheme.goldHighlight.opacity(animated ? 0.0 : 0.42))
-                .frame(
-                    width: animated ? pieceDiameter * 1.45 : pieceDiameter * 0.72,
-                    height: animated ? pieceDiameter * 1.45 : pieceDiameter * 0.72
-                )
-                .blur(radius: 3)
+                    // 内层错峰金色冲击波
+                    if t >= 0.18 {
+                        Circle()
+                            .stroke(
+                                XiangqiTheme.goldHighlight.opacity(0.90),
+                                lineWidth: CGFloat(3.0 - 2.4 * innerWaveRaw)
+                            )
+                            .frame(
+                                width: pieceDiameter * CGFloat(0.48 + 1.30 * innerWaveEase),
+                                height: pieceDiameter * CGFloat(0.48 + 1.30 * innerWaveEase)
+                            )
+                            .opacity(0.85 * (1.0 - innerWaveRaw))
+                    }
 
-            // 细碎金色微光粒子
-            ForEach(0..<sparkleAngles.count, id: \.self) { idx in
-                let rad = sparkleAngles[idx] * .pi / 180.0
-                let dist = animated ? pieceDiameter * (idx % 2 == 0 ? 0.98 : 0.82) : pieceDiameter * 0.28
-                Circle()
-                    .fill(idx % 2 == 0 ? XiangqiTheme.goldHighlight : Color(red: 1.0, green: 0.95, blue: 0.76))
-                    .frame(width: animated ? 2.5 : 5.5, height: animated ? 2.5 : 5.5)
-                    .offset(x: cos(rad) * dist, y: sin(rad) * dist)
-                    .opacity(animated ? 0.0 : 0.95)
+                    // 落点瞬时金色光晕
+                    Circle()
+                        .fill(XiangqiTheme.goldHighlight.opacity(0.48 * pow(1.0 - impactRaw, 1.5)))
+                        .frame(
+                            width: pieceDiameter * CGFloat(0.65 + 0.90 * impactEase),
+                            height: pieceDiameter * CGFloat(0.65 + 0.90 * impactEase)
+                        )
+                        .blur(radius: 4)
+
+                    // 12 颗细碎金色微光粒子
+                    ForEach(0..<sparkleAngles.count, id: \.self) { idx in
+                        let rad = sparkleAngles[idx] * .pi / 180.0
+                        let maxDist = (idx % 3 == 0) ? 1.18 : ((idx % 2 == 0) ? 0.98 : 0.84)
+                        let dist = pieceDiameter * CGFloat(0.26 + (maxDist - 0.26) * impactEase)
+                        let pSize = CGFloat((idx % 2 == 0 ? 6.2 : 4.8) * (1.0 - 0.55 * impactRaw))
+                        Circle()
+                            .fill(idx % 2 == 0 ? XiangqiTheme.goldHighlight : Color(red: 1.0, green: 0.96, blue: 0.80))
+                            .frame(width: max(1.8, pSize), height: max(1.8, pSize))
+                            .offset(x: CGFloat(cos(rad)) * dist, y: CGFloat(sin(rad)) * dist)
+                            .opacity(0.96 * (1.0 - impactRaw))
+                    }
+                }
+                .position(toPoint)
             }
 
-            // 2. 被吃棋子微微倾斜、缩小并淡出退场
-            XiangqiPieceView(
-                piece: event.capturedPiece,
-                diameter: pieceDiameter,
-                isSelected: false,
-                isLifted: false
-            )
-            .rotationEffect(.degrees(animated ? 20 : 0))
-            .scaleEffect(animated ? 0.44 : 0.96)
-            .offset(x: animated ? pieceDiameter * 0.22 : 0, y: animated ? -pieceDiameter * 0.14 : 0)
-            .opacity(animated ? 0.0 : 0.88)
-
-            // 3. 朱红色毛笔「吃」字残影轻飘上浮后自然消散
-            ZStack {
-                Text("吃")
-                    .font(XiangqiTheme.pieceFont(size: pieceDiameter * 0.72))
-                    .foregroundStyle(XiangqiTheme.paperBackground.opacity(0.92))
-                    .offset(x: 1.2, y: 1.2)
-                Text("吃")
-                    .font(XiangqiTheme.pieceFont(size: pieceDiameter * 0.72))
-                    .foregroundStyle(XiangqiTheme.vermilion)
-                    .shadow(color: XiangqiTheme.goldHighlight.opacity(0.45), radius: 4, x: 0, y: 1)
+            // B. 被吃棋子受击弹开、旋转、缩小并淡出退场
+            if victimAlpha > 0.01 {
+                XiangqiPieceView(
+                    piece: event.capturedPiece,
+                    diameter: pieceDiameter,
+                    isSelected: false,
+                    isLifted: false
+                )
+                .rotationEffect(.degrees(victimRot))
+                .scaleEffect(victimScale)
+                .position(x: toPoint.x + victimDx, y: toPoint.y + victimDy)
+                .opacity(victimAlpha)
             }
-            .scaleEffect(animated ? 1.16 : 0.72)
-            .offset(y: animated ? -pieceDiameter * 0.88 : -pieceDiameter * 0.22)
-            .opacity(animated ? 0.0 : 0.98)
+
+            // C. 攻方棋子抬高放大至 1.28x 砸落回弹（阴影同步偏移柔化）
+            if showAnimatedAttacker {
+                ZStack {
+                    Ellipse()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color(red: 0.22, green: 0.13, blue: 0.04).opacity(Double(0.32 - 0.10 * attackerLiftFactor)),
+                                    Color(red: 0.22, green: 0.13, blue: 0.04).opacity(0.0)
+                                ],
+                                center: .center,
+                                startRadius: pieceDiameter * 0.10,
+                                endRadius: pieceDiameter * (0.54 + 0.14 * attackerLiftFactor)
+                            )
+                        )
+                        .frame(
+                            width: pieceDiameter * (1.04 + 0.24 * attackerLiftFactor),
+                            height: pieceDiameter * (0.90 + 0.20 * attackerLiftFactor)
+                        )
+                        .offset(
+                            x: 1.2 + 4.5 * attackerLiftFactor,
+                            y: 2.8 + 11.0 * attackerLiftFactor
+                        )
+
+                    Image(event.attackerPiece.assetName)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: pieceDiameter, height: pieceDiameter)
+                        .scaleEffect(attackerScale)
+                }
+                .position(attackerPos)
+            }
+
+            // D. 放大 40% 的朱红色毛笔「吃」字（1.45x -> 1.0x 悬停 0.25s 后上浮淡出）
+            if showStamp && stampAlpha > 0.01 {
+                ZStack {
+                    Text("吃")
+                        .font(XiangqiTheme.pieceFont(size: pieceDiameter * 1.02))
+                        .foregroundStyle(XiangqiTheme.paperBackground.opacity(0.95))
+                        .offset(x: 1.8, y: 1.8)
+                    Text("吃")
+                        .font(XiangqiTheme.pieceFont(size: pieceDiameter * 1.02))
+                        .foregroundStyle(XiangqiTheme.paperBackground.opacity(0.90))
+                        .offset(x: -1.4, y: -1.4)
+                    Text("吃")
+                        .font(XiangqiTheme.pieceFont(size: pieceDiameter * 1.02))
+                        .foregroundStyle(XiangqiTheme.vermilion)
+                        .shadow(color: XiangqiTheme.goldHighlight.opacity(0.65), radius: 6, x: 0, y: 1)
+                }
+                .scaleEffect(stampScale)
+                .position(x: toPoint.x, y: toPoint.y + stampOffsetY)
+                .opacity(stampAlpha)
+            }
         }
-        .position(center)
         .allowsHitTesting(false)
-        .onAppear {
-            withAnimation(.easeOut(duration: 0.32)) {
-                animated = true
-            }
-        }
     }
 }
 

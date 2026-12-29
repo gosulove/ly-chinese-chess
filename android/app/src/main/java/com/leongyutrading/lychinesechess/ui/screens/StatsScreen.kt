@@ -205,44 +205,48 @@ fun StatsScreen(
                     }
                 }
 
-                // 三档难度胜率统计
+                // 四档难度胜率统计（2×2 网格）
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("难度胜率统计", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold, color = XiangqiColors.InkPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        AIDifficulty.entries.forEach { diff ->
-                            val st = profile.statsFor(diff)
-                            val tagFill = when (diff) {
-                                AIDifficulty.EASY -> XiangqiColors.ParchmentTint
-                                AIDifficulty.MEDIUM -> XiangqiColors.CardSelectedFill
-                                AIDifficulty.HARD -> XiangqiColors.LossBadgeFill
-                            }
-                            val tagColor = when (diff) {
-                                AIDifficulty.EASY -> XiangqiColors.BoardLine
-                                AIDifficulty.MEDIUM -> XiangqiColors.GoldAccent
-                                AIDifficulty.HARD -> XiangqiColors.Vermilion
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(XiangqiColors.CardBg)
-                                    .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(14.dp))
-                                    .padding(vertical = 12.dp, horizontal = 8.dp)
-                            ) {
-                                Text(
-                                    text = diff.title,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = tagColor,
+                    AIDifficulty.entries.chunked(2).forEach { rowItems ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowItems.forEach { diff ->
+                                val st = profile.statsFor(diff)
+                                val tagFill = when (diff) {
+                                    AIDifficulty.EASY -> XiangqiColors.ParchmentTint
+                                    AIDifficulty.MEDIUM -> XiangqiColors.CardSelectedFill
+                                    AIDifficulty.HARD -> XiangqiColors.LossBadgeFill
+                                    AIDifficulty.MASTER -> Color(0xFFF3E2D4)
+                                }
+                                val tagColor = when (diff) {
+                                    AIDifficulty.EASY -> XiangqiColors.BoardLine
+                                    AIDifficulty.MEDIUM -> XiangqiColors.GoldAccent
+                                    AIDifficulty.HARD -> XiangqiColors.Vermilion
+                                    AIDifficulty.MASTER -> Color(0xFF6B1E1A)
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(tagFill)
-                                        .padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
-                                Text("胜率 ${st.winRateText}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = XiangqiColors.InkPrimary)
-                                Text("胜 ${st.wins} 负 ${st.losses}", fontSize = 11.5.sp, color = XiangqiColors.InkSecondary)
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(XiangqiColors.CardBg)
+                                        .border(1.dp, XiangqiColors.CardBorder, RoundedCornerShape(14.dp))
+                                        .padding(vertical = 12.dp, horizontal = 8.dp)
+                                ) {
+                                    Text(
+                                        text = diff.title,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = tagColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(tagFill)
+                                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                    Text("胜率 ${st.winRateText}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = XiangqiColors.InkPrimary)
+                                    Text("胜 ${st.wins} 负 ${st.losses}", fontSize = 11.5.sp, color = XiangqiColors.InkSecondary)
+                                }
                             }
                         }
                     }

@@ -56,7 +56,11 @@ public final class SoundHapticManager {
         guard let data = soundBuffers[effect] else { return }
         do {
             let player = try AVAudioPlayer(data: data)
-            player.volume = (effect == .select) ? 0.45 : 0.85
+            switch effect {
+            case .select:  player.volume = 0.45
+            case .capture: player.volume = 1.0
+            default:       player.volume = 0.82
+            }
             player.prepareToPlay()
             player.play()
             activePlayers.removeAll { !$0.isPlaying }
@@ -72,14 +76,19 @@ public final class SoundHapticManager {
             lightImpact.impactOccurred(intensity: 0.7)
             lightImpact.prepare()
         case .move:
-            mediumImpact.impactOccurred(intensity: 0.85)
+            mediumImpact.impactOccurred(intensity: 0.82)
             mediumImpact.prepare()
         case .capture:
+            // 重击拍子震动：主重击 + 35ms 后的木子回弹余震
             heavyImpact.impactOccurred(intensity: 1.0)
             heavyImpact.prepare()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [weak self] in
+                self?.mediumImpact.impactOccurred(intensity: 0.78)
+                self?.mediumImpact.prepare()
+            }
         case .check:
             notificationFeedback.notificationOccurred(.warning)
-            heavyImpact.impactOccurred(intensity: 0.9)
+            heavyImpact.impactOccurred(intensity: 0.92)
             notificationFeedback.prepare()
         case .victory:
             notificationFeedback.notificationOccurred(.success)
@@ -90,18 +99,24 @@ public final class SoundHapticManager {
         }
     }
 
-    // MARK: - 内存 WAV 合成器（清脆木质落子声 / 吃子声 / 将军提示音 / 胜负古风弦音）
+    // MARK: - 内存 WAV 合成器（清脆木质落子声 / 厚重吃子拍击声 / 将军提示音 / 胜负古风弦音）
 
     private func prebuildSounds() {
-        soundBuffers[.select] = synthesizeWoodTap(duration: 0.045, baseFreq: 680, gain: 0.35, doubleKnock: false)
-        soundBuffers[.move] = synthesizeWoodTap(duration: 0.095, baseFreq: 420, gain: 0.84, doubleKnock: false)
-        soundBuffers[.capture] = synthesizeWoodTap(duration: 0.165, baseFreq: 295, gain: 1.0, doubleKnock: true)
+        soundBuffers[.select] = synthesizeWoodTap(duration: 0.045, baseFreq: 680, gain: 0.35, doubleKnock: false, crispBoost: false)
+        soundBuffers[.move] = synthesizeWoodTap(duration: 0.095, baseFreq: 420, gain: 0.82, doubleKnock: false, crispBoost: false)
+        soundBuffers[.capture] = synthesizeWoodTap(duration: 0.190, baseFreq: 278, gain: 1.0, doubleKnock: true, crispBoost: true)
         soundBuffers[.check] = synthesizeCheckChime()
         soundBuffers[.victory] = synthesizePentatonicArpeggio(frequencies: [523.25, 659.25, 783.99, 1046.50], step: 0.085)
         soundBuffers[.defeat] = synthesizePentatonicArpeggio(frequencies: [440.0, 392.0, 329.63], step: 0.12)
     }
 
-    private func synthesizeWoodTap(duration: Double, baseFreq: Double, gain: Double, doubleKnock: Bool) -> Data {
+    private func synthesizeWoodTap(
+        duration: Double,
+        baseFreq: Double,
+        gain: Double,
+        doubleKnock: Bool,
+        crispBoost: Bool
+    ) -> Data {
         let sampleRate = 44_100
         let totalSamples = Int(Double(sampleRate) * duration)
         var samples = [Int16](repeating: 0, count: totalSamples)
@@ -116,23 +131,23 @@ public final class SoundHapticManager {
         for i in 0..<totalSamples {
             let t = Double(i) / Double(sampleRate)
             // 主木质共振包络
-            let env = exp(-t * 48.0)
-            let knock = sin(2.0 * .pi * baseFreq * t) * 0.58
-                + sin(2.0 * .pi * (baseFreq * 2.18) * t) * 0.28
-                + sin(2.0 * .pi * (baseFreq * 3.45) * t) * 0.14
-            // 落子瞬间清脆木质高频瞬态
-            let clickEnv = exp(-t * 260.0)
-            let click = nextNoise() * clickEnv * 0.42
+            let env = exp(-t * (crispBoost ? 40.0 : 48.0))
+            let knock = sin(2.0 * .pi * baseFreq * t) * 0.56
+                + sin(2.0 * .pi * (baseFreq * 2.26) * t) * (crispBoost ? 0.34 : 0.28)
+                + sin(2.0 * .pi * (baseFreq * 3.85) * t) * (crispBoost ? 0.22 : 0.14)
+            // 落子瞬间清脆硬木高频瞬态
+            let clickEnv = exp(-t * (crispBoost ? 210.0 : 260.0))
+            let click = nextNoise() * clickEnv * (crispBoost ? 0.64 : 0.42)
 
             var val = (knock * env + click) * gain
 
-            if doubleKnock && t >= 0.022 {
-                let t2 = t - 0.022
-                let env2 = exp(-t2 * 40.0)
-                let knock2 = sin(2.0 * .pi * (baseFreq * 0.88) * t2) * 0.65
-                    + sin(2.0 * .pi * (baseFreq * 1.92) * t2) * 0.30
-                let click2 = nextNoise() * exp(-t2 * 220.0) * 0.32
-                val += (knock2 * env2 + click2) * gain * 0.72
+            if doubleKnock && t >= 0.018 {
+                let t2 = t - 0.018
+                let env2 = exp(-t2 * 36.0)
+                let knock2 = sin(2.0 * .pi * (baseFreq * 0.86) * t2) * 0.68
+                    + sin(2.0 * .pi * (baseFreq * 2.05) * t2) * 0.34
+                let click2 = nextNoise() * exp(-t2 * 190.0) * 0.48
+                val += (knock2 * env2 + click2) * gain * 0.82
             }
 
             let clamped = max(-1.0, min(1.0, val))

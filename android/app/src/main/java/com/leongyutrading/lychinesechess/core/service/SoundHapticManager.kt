@@ -24,9 +24,9 @@ class SoundHapticManager(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val buffers: Map<Effect, ShortArray> = mapOf(
-        Effect.SELECT to synthesizeWoodTap(0.045, 680.0, 0.35, false),
-        Effect.MOVE to synthesizeWoodTap(0.095, 420.0, 0.82, false),
-        Effect.CAPTURE to synthesizeWoodTap(0.165, 295.0, 1.0, true),
+        Effect.SELECT to synthesizeWoodTap(0.045, 680.0, 0.35, doubleKnock = false, crispBoost = false),
+        Effect.MOVE to synthesizeWoodTap(0.095, 420.0, 0.80, doubleKnock = false, crispBoost = false),
+        Effect.CAPTURE to synthesizeWoodTap(0.190, 278.0, 1.0, doubleKnock = true, crispBoost = true),
         Effect.CHECK to synthesizeCheckChime(),
         Effect.VICTORY to synthesizeArpeggio(doubleArrayOf(523.25, 659.25, 783.99, 1046.50), 0.085),
         Effect.DEFEAT to synthesizeArpeggio(doubleArrayOf(440.0, 392.0, 329.63), 0.12)
@@ -92,10 +92,21 @@ class SoundHapticManager(context: Context) {
             }
             if (vibrator == null || !vibrator.hasVibrator()) return
 
+            if (effect == Effect.CAPTURE) {
+                // 强拍子重击震动波形：强主击 + 24ms 短余震
+                val wave = VibrationEffect.createWaveform(
+                    longArrayOf(0L, 48L, 24L, 24L),
+                    intArrayOf(0, 255, 0, 175),
+                    -1
+                )
+                vibrator.vibrate(wave)
+                return
+            }
+
             val (durationMs, amplitude) = when (effect) {
                 Effect.SELECT -> 12L to 65
                 Effect.MOVE -> 22L to 120
-                Effect.CAPTURE -> 42L to 225
+                Effect.CAPTURE -> 48L to 255
                 Effect.CHECK -> 65L to 235
                 Effect.VICTORY -> 45L to 170
                 Effect.DEFEAT -> 40L to 150
@@ -106,7 +117,13 @@ class SoundHapticManager(context: Context) {
         }
     }
 
-    private fun synthesizeWoodTap(duration: Double, baseFreq: Double, gain: Double, doubleKnock: Boolean): ShortArray {
+    private fun synthesizeWoodTap(
+        duration: Double,
+        baseFreq: Double,
+        gain: Double,
+        doubleKnock: Boolean,
+        crispBoost: Boolean
+    ): ShortArray {
         val total = (SAMPLE_RATE * duration).toInt()
         val out = ShortArray(total)
         var rng = 0x12345678L
@@ -118,20 +135,20 @@ class SoundHapticManager(context: Context) {
 
         for (i in 0 until total) {
             val t = i.toDouble() / SAMPLE_RATE
-            val env = exp(-t * 48.0)
-            val knock = sin(2.0 * PI * baseFreq * t) * 0.58 +
-                sin(2.0 * PI * baseFreq * 2.18 * t) * 0.28 +
-                sin(2.0 * PI * baseFreq * 3.45 * t) * 0.14
-            val click = nextNoise() * exp(-t * 260.0) * 0.42
+            val env = exp(-t * if (crispBoost) 40.0 else 48.0)
+            val knock = sin(2.0 * PI * baseFreq * t) * 0.56 +
+                sin(2.0 * PI * baseFreq * 2.26 * t) * (if (crispBoost) 0.34 else 0.28) +
+                sin(2.0 * PI * baseFreq * 3.85 * t) * (if (crispBoost) 0.22 else 0.14)
+            val click = nextNoise() * exp(-t * if (crispBoost) 210.0 else 260.0) * (if (crispBoost) 0.64 else 0.42)
             var v = (knock * env + click) * gain
 
-            if (doubleKnock && t >= 0.022) {
-                val t2 = t - 0.022
-                val env2 = exp(-t2 * 40.0)
-                val k2 = sin(2.0 * PI * baseFreq * 0.88 * t2) * 0.65 +
-                    sin(2.0 * PI * baseFreq * 1.92 * t2) * 0.30
-                val c2 = nextNoise() * exp(-t2 * 220.0) * 0.32
-                v += (k2 * env2 + c2) * gain * 0.72
+            if (doubleKnock && t >= 0.018) {
+                val t2 = t - 0.018
+                val env2 = exp(-t2 * 36.0)
+                val k2 = sin(2.0 * PI * baseFreq * 0.86 * t2) * 0.68 +
+                    sin(2.0 * PI * baseFreq * 2.05 * t2) * 0.34
+                val c2 = nextNoise() * exp(-t2 * 190.0) * 0.48
+                v += (k2 * env2 + c2) * gain * 0.82
             }
             out[i] = (v.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
         }

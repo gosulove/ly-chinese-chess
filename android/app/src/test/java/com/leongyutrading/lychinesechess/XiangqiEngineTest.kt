@@ -1,7 +1,10 @@
 package com.leongyutrading.lychinesechess
 
+import com.leongyutrading.lychinesechess.core.engine.EvaluationProfile
+import com.leongyutrading.lychinesechess.core.engine.OpeningBook
 import com.leongyutrading.lychinesechess.core.engine.XiangqiAI
 import com.leongyutrading.lychinesechess.core.engine.XiangqiBoard
+import com.leongyutrading.lychinesechess.core.engine.XiangqiEvaluator
 import com.leongyutrading.lychinesechess.core.engine.XiangqiRules
 import com.leongyutrading.lychinesechess.core.model.AIDifficulty
 import com.leongyutrading.lychinesechess.core.model.BoardPos
@@ -89,12 +92,41 @@ class XiangqiEngineTest {
         assertEquals(-15, RatingStore.eloDelta(AIDifficulty.MEDIUM, PlayerMatchResult.LOSS))
         assertEquals(45, RatingStore.eloDelta(AIDifficulty.HARD, PlayerMatchResult.WIN))
         assertEquals(-5, RatingStore.eloDelta(AIDifficulty.HARD, PlayerMatchResult.LOSS))
+        assertEquals(65, RatingStore.eloDelta(AIDifficulty.MASTER, PlayerMatchResult.WIN))
+        assertEquals(-2, RatingStore.eloDelta(AIDifficulty.MASTER, PlayerMatchResult.LOSS))
 
         assertEquals("新手入门", RankTier.forElo(1149).title)
         assertEquals("业余初级", RankTier.forElo(1150).title)
         assertEquals("业余中级", RankTier.forElo(1350).title)
         assertEquals("业余高手", RankTier.forElo(1550).title)
         assertEquals("棋坛名家", RankTier.forElo(1750).title)
+    }
+
+    @Test
+    fun openingBookCoverageAndMasterSearchWork() = runTest {
+        assertTrue(OpeningBook.positionCount >= 120)
+        val board = XiangqiBoard()
+        val redMove = OpeningBook.lookup(board, maxPly = 14, preferTop = true)
+        assertNotNull(redMove)
+        assertNotNull(XiangqiRules.validateMove(redMove!!.from, redMove.to, board))
+        board.makeMove(redMove)
+        val blackMove = OpeningBook.lookup(board, maxPly = 14, preferTop = true)
+        assertNotNull(blackMove)
+
+        val mateIn1 = XiangqiBoard.fromFen("4k4/3R5/2R6/9/9/9/9/9/9/5K3 w - - 0 1")!!
+        val ai = XiangqiAI()
+        val masterRes = ai.findBestMove(mateIn1, AIDifficulty.MASTER)!!
+        val after = mateIn1.copy().apply { makeMove(masterRes.move) }
+        assertEquals(GameStatus.Finished(PieceColor.RED, GameEndReason.CHECKMATE), XiangqiRules.evaluateStatus(after))
+    }
+
+    @Test
+    fun evaluatorRewardsKingSafetyAndGuardStructure() {
+        val safeBoard = XiangqiBoard.fromFen("4k4/9/9/9/9/9/9/4r4/9/2BAKAB2 w - - 0 1")!!
+        val exposedBoard = XiangqiBoard.fromFen("4k4/9/9/9/9/9/9/4r4/9/4K4 w - - 0 1")!!
+        val safeScore = XiangqiEvaluator.evaluateRedPerspective(safeBoard, EvaluationProfile.FULL_TACTICAL)
+        val exposedScore = XiangqiEvaluator.evaluateRedPerspective(exposedBoard, EvaluationProfile.FULL_TACTICAL)
+        assertTrue("Safe king score ($safeScore) should exceed exposed king ($exposedScore) by > 100", safeScore > exposedScore + 100)
     }
 
     @Test

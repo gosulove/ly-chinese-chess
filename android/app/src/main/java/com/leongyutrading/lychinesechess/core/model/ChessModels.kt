@@ -159,10 +159,12 @@ data class ChessMove(
     }
 }
 
-/** 吃子瞬间动效事件（用于在目标格渲染金色冲击波、被吃子退场与「吃」字浮现） */
+/** 吃子强化动效事件（供棋盘触发 0.52s 放大拍下 + 双层冲击波 + 棋盘微震 + 被吃子退场 + 「吃」字悬停） */
 data class CaptureEffectEvent(
     val id: String = java.util.UUID.randomUUID().toString(),
+    val fromPosition: BoardPos,
     val position: BoardPos,
+    val attackerPiece: Piece,
     val capturedPiece: Piece
 )
 
@@ -199,15 +201,17 @@ enum class AIDifficulty(
 ) {
     EASY("初级", "入门新手", "适合刚懂规则、练习基本杀法的棋友", 10, -25),
     MEDIUM("中级", "业余进阶", "计算深 3~4 步，攻守兼备，最适合切磋", 25, -15),
-    HARD("高级", "挑战高手", "计算深 5~6 步，经典开局，考验残局功力", 45, -5);
+    HARD("高级", "挑战高手", "计算深 6~8 层，经典开局，战术敏锐", 45, -5),
+    MASTER("大师", "棋坛宗师", "迭代加深 8~10 层，特级大师中残局与开局库", 65, -2);
 
     val aiDisplayName: String get() = "AI 弈客 · $title"
 
     companion object {
         fun recommended(elo: Int): AIDifficulty = when {
             elo < 1200 -> EASY
-            elo < 1550 -> MEDIUM
-            else -> HARD
+            elo < 1500 -> MEDIUM
+            elo < 1750 -> HARD
+            else -> MASTER
         }
     }
 }

@@ -316,6 +316,32 @@ public struct XiangqiBoard: Equatable, Sendable {
         return count
     }
 
+    /// 执行空着（供 Null Move Pruning 搜索使用，不移动棋子仅切换行棋方与 Zobrist 哈希）
+    public mutating func makeNullMove() {
+        zobristHash ^= ZobristHash.blackToMoveKey
+        sideToMove = sideToMove.opposite
+        positionHashHistory.append(zobristHash)
+        checkHistory.append(false)
+    }
+
+    /// 撤销空着
+    public mutating func unmakeNullMove() {
+        _ = positionHashHistory.popLast()
+        _ = checkHistory.popLast()
+        zobristHash ^= ZobristHash.blackToMoveKey
+        sideToMove = sideToMove.opposite
+    }
+
+    /// 判断指定阵营是否仍保有车、马、炮等大子（残局缺少大子时禁用空着裁剪以防 zugzwang 误判）
+    public func hasNonPawnMajorPiece(for color: PieceColor) -> Bool {
+        for case let piece? in squares where piece.color == color {
+            if piece.type == .chariot || piece.type == .horse || piece.type == .cannon {
+                return true
+            }
+        }
+        return false
+    }
+
     public var lastMove: ChessMove? {
         history.last?.move
     }

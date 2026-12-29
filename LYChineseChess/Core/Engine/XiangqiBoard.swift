@@ -318,7 +318,7 @@ public struct XiangqiBoard: Equatable, Sendable {
 
     /// 执行空着（供 Null Move Pruning 搜索使用，不移动棋子仅切换行棋方与 Zobrist 哈希）
     public mutating func makeNullMove() {
-        zobristHash ^= ZobristHash.blackToMoveKey
+        zobristHash ^= ZobristHash.shared.blackToMoveKey
         sideToMove = sideToMove.opposite
         positionHashHistory.append(zobristHash)
         checkHistory.append(false)
@@ -328,7 +328,7 @@ public struct XiangqiBoard: Equatable, Sendable {
     public mutating func unmakeNullMove() {
         _ = positionHashHistory.popLast()
         _ = checkHistory.popLast()
-        zobristHash ^= ZobristHash.blackToMoveKey
+        zobristHash ^= ZobristHash.shared.blackToMoveKey
         sideToMove = sideToMove.opposite
     }
 
